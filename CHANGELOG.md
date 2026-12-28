@@ -6,6 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+
+- Unified project license to Apache-2.0 (Copyright 2026 H1S97X).
+
 ## [0.1.0] - 2026-12-28
 
 ### Added
@@ -18,4 +22,4 @@ The format is based on Keep a Changelog.
 - UI layer: ZenKit-style Compose theme (light/dark palettes, gradient background, rounded cards, Canvas icons), home screen with 232dp power button (press scale + glow), SOS card, brightness slider and notice cards, settings screen (theme, auto-off on leaving, SOS speed, about, privacy), and Chinese string resources.
 - `FlashlightViewModel` state machine (steady toggle, SOS step scheduling, brightness clamping and immediate/deferred application, external torch callbacks, unavailable handling, background auto-off, saved state restoration) with 20 unit tests using fake controller/store.
 - Finalized README features/build/permissions/limitations and TODO limitation notes.
-- Added MIT LICENSE.
+- Added LICENSE.

@@ -69,4 +69,6 @@ Debug APK 输出在 `app/build/outputs/apk/debug/app-debug.apk`。版本号由�
 
 ## 许可证
 
-[MIT](LICENSE)
+本项目采用 [Apache License 2.0](LICENSE)。
+
+Copyright 2026 H1S97X
