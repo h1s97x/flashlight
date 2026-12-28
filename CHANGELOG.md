@@ -9,3 +9,5 @@ The format is based on Keep a Changelog.
 ### Added
 
 - Repository scaffold for Android-native ZenKit Flashlight (Kotlin 2.4.21, Compose, Material 3, AGP 9.4.1, Gradle 9.8.2).
+- Pure Kotlin domain: `ThemeMode`, `SosSpeed` / `SosPattern` (international Morse SOS `··· --- ···` timing), `FlashlightSettings` and `SavedTorchState`.
+- Unit tests for SOS step structure, cycle duration, speed scaling and default settings.
