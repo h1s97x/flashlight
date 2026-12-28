@@ -1,0 +1,724 @@
+package com.zenkit.flashlight.ui
+
+import com.zenkit.flashlight.data.FlashlightStore
+import com.zenkit.flashlight.domain.FlashlightSettings
+import com.zenkit.flashlight.domain.SavedTorchState
+import com.zenkit.flashlight.domain.SosPattern
+import com.zenkit.flashlight.domain.SosSpeed
+import com.zenkit.flashlight.domain.ThemeMode
+import com.zenkit.flashlight.hardware.TorchCapabilities
+import com.zenkit.flashlight.hardware.TorchController
+import com.zenkit.flashlight.hardware.TorchEvent
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class FlashlightViewModelTest {
+    private fun capabilities(
+        hasFlash: Boolean = true,
+        supportsBrightness: Boolean = false,
+        maxLevel: Int = 1,
+        defaultLevel: Int = 1,
+    ) = TorchCapabilities(
+        hasFlash = hasFlash,
+        supportsBrightness = supportsBrightness,
+        maxBrightnessLevel = maxLevel,
+        defaultBrightnessLevel = defaultLevel,
+    )
+
+    private class FakeTorchController(
+        override val capabilities: TorchCapabilities,
+    ) : TorchController {
+        var listener: ((TorchEvent) -> Unit)? = null
+        var bound = false
+        var turnOnResult = true
+        var turnOffResult = true
+        var hardwareOn = false
+        val turnOnLevels = mutableListOf<Int>()
+        var turnOffCalls = 0
+
+        override fun bind(listener: (TorchEvent) -> Unit) {
+            this.listener = listener
+            bound = true
+        }
+
+        override fun unbind() {
+            bound = false
+            listener = null
+        }
+
+        override fun turnOn(level: Int): Boolean {
+            turnOnLevels += level
+            if (turnOnResult) hardwareOn = true
+            return turnOnResult
+        }
+
+        override fun turnOff(): Boolean {
+            turnOffCalls++
+            if (turnOffResult) hardwareOn = false
+            return turnOffResult
+        }
+
+        fun emit(event: TorchEvent) {
+            listener?.invoke(event)
+        }
+    }
+
+    private class FakeFlashlightStore(
+        var settings: FlashlightSettings = FlashlightSettings(),
+        var torchState: SavedTorchState = SavedTorchState(),
+    ) : FlashlightStore {
+        var settingsSaves = 0
+        var torchSaves = 0
+
+        override fun loadSettings(): FlashlightSettings = settings
+
+        override fun saveSettings(settings: FlashlightSettings) {
+            this.settings = settings
+            settingsSaves++
+        }
+
+        override fun loadTorchState(): SavedTorchState = torchState
+
+        override fun saveTorchState(state: SavedTorchState) {
+            torchState = state
+            torchSaves++
+        }
+    }
+
+    @Test
+    fun `no flash device shows notice and never touches hardware`() {
+        val controller = FakeTorchController(capabilities(hasFlash = false))
+        val store = FakeFlashlightStore(
+            torchState = SavedTorchState(active = true, sos = true, brightnessLevel = 4),
+        )
+        val viewModel = FlashlightViewModel(controller, store)
+
+        val initial = viewModel.uiState.value
+        assertFalse(initial.hasFlash)
+        assertFalse(initial.torchAvailable)
+        assertFalse(initial.isOn)
+        assertFalse(initial.isSos)
+        assertEquals(1, initial.brightnessLevel)
+        assertTrue(controller.bound)
+        assertEquals(SavedTorchState(), store.torchState)
+        assertTrue(controller.turnOnLevels.isEmpty())
+
+        viewModel.onPowerClick()
+        val afterPower = viewModel.uiState.value
+        assertEquals(FlashlightMessage.NO_FLASH, afterPower.message)
+        assertEquals(1L, afterPower.messageId)
+        assertFalse(afterPower.isOn)
+        assertTrue(controller.turnOnLevels.isEmpty())
+
+        viewModel.setSosEnabled(true)
+        val afterSos = viewModel.uiState.value
+        assertEquals(FlashlightMessage.NO_FLASH, afterSos.message)
+        assertEquals(2L, afterSos.messageId)
+        assertFalse(afterSos.isSos)
+
+        viewModel.setBrightness(3)
+        assertEquals(1, viewModel.uiState.value.brightnessLevel)
+        assertTrue(controller.turnOnLevels.isEmpty())
+    }
+
+    @Test
+    fun `initial state loads persisted settings and stays off`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 2),
+        )
+        val settings = FlashlightSettings(
+            themeMode = ThemeMode.DARK,
+            sosSpeed = SosSpeed.FAST,
+            autoOffOnExit = true,
+        )
+        val store = FakeFlashlightStore(settings = settings)
+        val viewModel = FlashlightViewModel(controller, store)
+
+        val state = viewModel.uiState.value
+        assertEquals(settings, state.settings)
+        assertFalse(state.isOn)
+        assertFalse(state.isSos)
+        assertFalse(state.isLit)
+        assertTrue(state.torchAvailable)
+        assertEquals(1, state.brightnessLevel)
+        assertNull(state.message)
+        assertEquals(0L, state.messageId)
+        assertTrue(controller.bound)
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertEquals(0, store.torchSaves)
+    }
+
+    @Test
+    fun `power button toggles steady light and persists snapshot`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 3))
+        val viewModel = FlashlightViewModel(controller, store)
+        assertEquals(3, viewModel.uiState.value.brightnessLevel)
+
+        viewModel.onPowerClick()
+        val on = viewModel.uiState.value
+        assertEquals(listOf(3), controller.turnOnLevels)
+        assertTrue(on.isOn)
+        assertFalse(on.isSos)
+        assertTrue(on.isLit)
+        assertTrue(on.torchAvailable)
+        assertTrue(controller.hardwareOn)
+        assertEquals(SavedTorchState(active = true, sos = false, brightnessLevel = 3), store.torchState)
+        assertEquals(1, store.torchSaves)
+
+        viewModel.onPowerClick()
+        val off = viewModel.uiState.value
+        assertEquals(1, controller.turnOffCalls)
+        assertFalse(off.isOn)
+        assertFalse(off.isLit)
+        assertFalse(controller.hardwareOn)
+        assertEquals(SavedTorchState(active = false, sos = false, brightnessLevel = 3), store.torchState)
+    }
+
+    @Test
+    fun `power on failure stays off and reports message`() {
+        val controller = FakeTorchController(capabilities()).apply { turnOnResult = false }
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.onPowerClick()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isOn)
+        assertFalse(state.isLit)
+        assertEquals(FlashlightMessage.TURN_ON_FAILED, state.message)
+        assertEquals(1L, state.messageId)
+        assertEquals(listOf(1), controller.turnOnLevels)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
+
+        viewModel.dismissMessage(99L)
+        assertNotNull(viewModel.uiState.value.message)
+        viewModel.dismissMessage(1L)
+        assertNull(viewModel.uiState.value.message)
+        assertEquals(1L, viewModel.uiState.value.messageId)
+    }
+
+    @Test
+    fun `steady turn off failure keeps ui on and reports`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        assertTrue(viewModel.uiState.value.isOn)
+
+        controller.turnOffResult = false
+        viewModel.onPowerClick()
+        val failed = viewModel.uiState.value
+        assertTrue(failed.isOn)
+        assertTrue(failed.isLit)
+        assertEquals(FlashlightMessage.TURN_OFF_FAILED, failed.message)
+        assertTrue(controller.hardwareOn)
+        assertTrue(store.torchState.active)
+
+        controller.turnOffResult = true
+        viewModel.onPowerClick()
+        assertFalse(viewModel.uiState.value.isOn)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
+    }
+
+    @Test
+    fun `restore saved steady torch state on startup`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5),
+        )
+        val saved = SavedTorchState(active = true, sos = false, brightnessLevel = 4)
+        val store = FakeFlashlightStore(torchState = saved)
+        val viewModel = FlashlightViewModel(controller, store)
+
+        val state = viewModel.uiState.value
+        assertEquals(listOf(4), controller.turnOnLevels)
+        assertTrue(state.isOn)
+        assertFalse(state.isSos)
+        assertTrue(state.isLit)
+        assertTrue(controller.hardwareOn)
+        assertEquals(saved, store.torchState)
+        assertEquals(1, store.torchSaves)
+    }
+
+    @Test
+    fun `restore saved sos waits for first animation step`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 4),
+        )
+        val saved = SavedTorchState(active = true, sos = true, brightnessLevel = 2)
+        val store = FakeFlashlightStore(torchState = saved)
+        val viewModel = FlashlightViewModel(controller, store)
+
+        val restored = viewModel.uiState.value
+        assertTrue(restored.isOn)
+        assertTrue(restored.isSos)
+        assertFalse(restored.isLit)
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertEquals(saved, store.torchState)
+
+        val firstStep = SosPattern.steps(SosSpeed.STANDARD).first()
+        assertEquals(firstStep.durationMs, viewModel.performNextSosStep())
+        assertEquals(listOf(2), controller.turnOnLevels)
+        assertTrue(viewModel.uiState.value.isLit)
+        assertTrue(controller.hardwareOn)
+    }
+
+    @Test
+    fun `restore failure clears active flag and notifies`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5),
+        ).apply { turnOnResult = false }
+        val store = FakeFlashlightStore(
+            torchState = SavedTorchState(active = true, sos = false, brightnessLevel = 3),
+        )
+        val viewModel = FlashlightViewModel(controller, store)
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isOn)
+        assertFalse(state.isLit)
+        assertEquals(FlashlightMessage.TURN_ON_FAILED, state.message)
+        assertEquals(listOf(3), controller.turnOnLevels)
+        assertEquals(SavedTorchState(active = false, sos = false, brightnessLevel = 3), store.torchState)
+    }
+
+    @Test
+    fun `brightness clamps persists and applies only when lit`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 9))
+        val viewModel = FlashlightViewModel(controller, store)
+        assertEquals(5, viewModel.uiState.value.brightnessLevel)
+
+        viewModel.setBrightness(0)
+        assertEquals(1, viewModel.uiState.value.brightnessLevel)
+        assertEquals(1, store.torchState.brightnessLevel)
+        assertTrue(controller.turnOnLevels.isEmpty())
+
+        viewModel.onPowerClick()
+        assertEquals(listOf(1), controller.turnOnLevels)
+        viewModel.setBrightness(3)
+        assertEquals(listOf(1, 3), controller.turnOnLevels)
+        assertEquals(3, viewModel.uiState.value.brightnessLevel)
+        assertEquals(3, store.torchState.brightnessLevel)
+
+        viewModel.setBrightness(99)
+        assertEquals(5, viewModel.uiState.value.brightnessLevel)
+        assertEquals(listOf(1, 3, 5), controller.turnOnLevels)
+        assertEquals(5, store.torchState.brightnessLevel)
+
+        controller.turnOnResult = false
+        viewModel.setBrightness(2)
+        val failed = viewModel.uiState.value
+        assertEquals(FlashlightMessage.BRIGHTNESS_FAILED, failed.message)
+        assertEquals(5, failed.brightnessLevel)
+        assertTrue(failed.isOn)
+        assertTrue(failed.isLit)
+        assertEquals(5, store.torchState.brightnessLevel)
+        assertEquals(listOf(1, 3, 5, 2), controller.turnOnLevels)
+
+        controller.turnOnResult = true
+        viewModel.setBrightness(5)
+        assertEquals(listOf(1, 3, 5, 2), controller.turnOnLevels)
+    }
+
+    @Test
+    fun `brightness unsupported reports once and keeps single level`() {
+        val controller = FakeTorchController(capabilities(supportsBrightness = false))
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 5))
+        val viewModel = FlashlightViewModel(controller, store)
+        assertEquals(1, viewModel.uiState.value.brightnessLevel)
+        assertFalse(viewModel.uiState.value.supportsBrightness)
+
+        viewModel.onPowerClick()
+        assertEquals(listOf(1), controller.turnOnLevels)
+        viewModel.setBrightness(2)
+        val state = viewModel.uiState.value
+        assertEquals(FlashlightMessage.BRIGHTNESS_UNSUPPORTED, state.message)
+        assertEquals(1, state.brightnessLevel)
+        assertTrue(state.isOn)
+        assertEquals(1, store.torchState.brightnessLevel)
+    }
+
+    @Test
+    fun `sos runs full morse cycle and repeats until stopped`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 3),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.setSosEnabled(true)
+        val started = viewModel.uiState.value
+        assertTrue(started.isOn)
+        assertTrue(started.isSos)
+        assertFalse(started.isLit)
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertEquals(SavedTorchState(active = true, sos = true, brightnessLevel = 2), store.torchState)
+
+        val steps = SosPattern.steps(SosSpeed.STANDARD)
+        var expectedTurnOffs = 0
+        for (index in 0 until SosPattern.STEPS_PER_CYCLE + 1) {
+            val expected = steps[index % steps.size]
+            val duration = viewModel.performNextSosStep()
+            assertEquals(expected.durationMs, duration)
+            assertEquals(expected.lit, viewModel.uiState.value.isLit)
+            assertEquals(expected.lit, controller.hardwareOn)
+            if (expected.lit) {
+                assertEquals(index / 2 + 1, controller.turnOnLevels.size)
+            } else {
+                expectedTurnOffs++
+                assertEquals(expectedTurnOffs, controller.turnOffCalls)
+            }
+        }
+        assertEquals(10, controller.turnOnLevels.size)
+        assertEquals(9, controller.turnOffCalls)
+        assertTrue(controller.turnOnLevels.all { it == 2 })
+
+        viewModel.setSosEnabled(false)
+        val stopped = viewModel.uiState.value
+        assertFalse(stopped.isOn)
+        assertFalse(stopped.isSos)
+        assertFalse(stopped.isLit)
+        assertFalse(controller.hardwareOn)
+        assertEquals(10, controller.turnOffCalls)
+        assertEquals(SavedTorchState(active = false, sos = false, brightnessLevel = 2), store.torchState)
+
+        val onCalls = controller.turnOnLevels.size
+        val offCalls = controller.turnOffCalls
+        assertEquals(0L, viewModel.performNextSosStep())
+        assertEquals(onCalls, controller.turnOnLevels.size)
+        assertEquals(offCalls, controller.turnOffCalls)
+    }
+
+    @Test
+    fun `sos aborts when a lit or dark step fails`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 3),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.setSosEnabled(true)
+        controller.turnOnResult = false
+        assertEquals(0L, viewModel.performNextSosStep())
+        val onFailed = viewModel.uiState.value
+        assertFalse(onFailed.isOn)
+        assertFalse(onFailed.isSos)
+        assertFalse(onFailed.isLit)
+        assertEquals(FlashlightMessage.TURN_ON_FAILED, onFailed.message)
+        assertFalse(store.torchState.active)
+        assertFalse(store.torchState.sos)
+        assertEquals(0L, viewModel.performNextSosStep())
+
+        val controller2 = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 3),
+        )
+        val store2 = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel2 = FlashlightViewModel(controller2, store2)
+        viewModel2.setSosEnabled(true)
+        assertEquals(200L, viewModel2.performNextSosStep())
+        assertTrue(controller2.hardwareOn)
+
+        controller2.turnOffResult = false
+        assertEquals(0L, viewModel2.performNextSosStep())
+        val offFailed = viewModel2.uiState.value
+        assertFalse(offFailed.isOn)
+        assertFalse(offFailed.isSos)
+        assertFalse(offFailed.isLit)
+        assertEquals(FlashlightMessage.TURN_OFF_FAILED, offFailed.message)
+        assertFalse(store2.torchState.active)
+        assertFalse(store2.torchState.sos)
+    }
+
+    @Test
+    fun `power button stops running sos`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 3),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.setSosEnabled(true)
+        viewModel.performNextSosStep()
+        assertTrue(controller.hardwareOn)
+
+        viewModel.onPowerClick()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isOn)
+        assertFalse(state.isSos)
+        assertFalse(state.isLit)
+        assertFalse(controller.hardwareOn)
+        assertEquals(1, controller.turnOffCalls)
+        assertEquals(SavedTorchState(active = false, sos = false, brightnessLevel = 2), store.torchState)
+        assertEquals(0L, viewModel.performNextSosStep())
+    }
+
+    @Test
+    fun `switching from steady to sos keeps torch control and persists sos`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 3),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        assertTrue(viewModel.uiState.value.isOn)
+
+        viewModel.setSosEnabled(true)
+        val switched = viewModel.uiState.value
+        assertTrue(switched.isOn)
+        assertTrue(switched.isSos)
+        assertFalse(switched.isLit)
+        assertEquals(0, controller.turnOffCalls)
+        assertEquals(SavedTorchState(active = true, sos = true, brightnessLevel = 2), store.torchState)
+
+        assertEquals(200L, viewModel.performNextSosStep())
+        assertEquals(listOf(2, 2), controller.turnOnLevels)
+        assertTrue(viewModel.uiState.value.isLit)
+        assertEquals(130L, SosPattern.steps(SosSpeed.FAST)[1].durationMs)
+    }
+
+    @Test
+    fun `external mode callbacks sync state and persistence`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+
+        controller.emit(TorchEvent.ModeChanged(true))
+        val on = viewModel.uiState.value
+        assertTrue(on.isOn)
+        assertTrue(on.isLit)
+        assertFalse(on.isSos)
+        assertTrue(store.torchState.active)
+        assertFalse(store.torchState.sos)
+
+        controller.emit(TorchEvent.ModeChanged(false))
+        val off = viewModel.uiState.value
+        assertFalse(off.isOn)
+        assertFalse(off.isLit)
+        assertFalse(store.torchState.active)
+    }
+
+    @Test
+    fun `sos ignores mode change callbacks caused by its own blinking`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 2),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 1))
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.setSosEnabled(true)
+        viewModel.performNextSosStep()
+        assertTrue(viewModel.uiState.value.isLit)
+
+        controller.emit(TorchEvent.ModeChanged(false))
+        val afterFalse = viewModel.uiState.value
+        assertTrue(afterFalse.isOn)
+        assertTrue(afterFalse.isSos)
+        assertTrue(afterFalse.isLit)
+        controller.emit(TorchEvent.ModeChanged(true))
+        val afterTrue = viewModel.uiState.value
+        assertTrue(afterTrue.isOn)
+        assertTrue(afterTrue.isSos)
+        assertTrue(afterTrue.isLit)
+        assertTrue(store.torchState.active)
+        assertTrue(store.torchState.sos)
+    }
+
+    @Test
+    fun `unavailable event turns light off stops sos and recovers on callback`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        assertTrue(viewModel.uiState.value.isOn)
+
+        controller.emit(TorchEvent.Unavailable)
+        val unavailable = viewModel.uiState.value
+        assertFalse(unavailable.isOn)
+        assertFalse(unavailable.isLit)
+        assertFalse(unavailable.isSos)
+        assertFalse(unavailable.torchAvailable)
+        assertEquals(FlashlightMessage.TORCH_UNAVAILABLE, unavailable.message)
+        assertFalse(store.torchState.active)
+
+        val messageId = unavailable.messageId
+        viewModel.onPowerClick()
+        assertEquals(messageId + 1, viewModel.uiState.value.messageId)
+        assertFalse(viewModel.uiState.value.isOn)
+        assertEquals(listOf(1), controller.turnOnLevels)
+
+        controller.emit(TorchEvent.Unavailable)
+        assertEquals(messageId + 1, viewModel.uiState.value.messageId)
+
+        controller.emit(TorchEvent.ModeChanged(false))
+        assertTrue(viewModel.uiState.value.torchAvailable)
+        viewModel.onPowerClick()
+        assertTrue(viewModel.uiState.value.isOn)
+        assertEquals(listOf(1, 1), controller.turnOnLevels)
+
+        val sosController = FakeTorchController(capabilities())
+        val sosStore = FakeFlashlightStore()
+        val sosViewModel = FlashlightViewModel(sosController, sosStore)
+        sosViewModel.setSosEnabled(true)
+        sosViewModel.performNextSosStep()
+        sosController.emit(TorchEvent.Unavailable)
+        val stopped = sosViewModel.uiState.value
+        assertFalse(stopped.isOn)
+        assertFalse(stopped.isSos)
+        assertFalse(stopped.torchAvailable)
+        assertEquals(FlashlightMessage.TORCH_UNAVAILABLE, stopped.message)
+        assertFalse(sosStore.torchState.active)
+        assertFalse(sosStore.torchState.sos)
+    }
+
+    @Test
+    fun `background keeps steady on unless auto off enabled and always stops sos`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        viewModel.setSosEnabled(true)
+        viewModel.onPowerClick() // 关闭，回到纯常亮基线
+        controller.emit(TorchEvent.ModeChanged(false))
+        viewModel.onPowerClick()
+        assertTrue(viewModel.uiState.value.isOn)
+        val offCallsBefore = controller.turnOffCalls
+
+        viewModel.onAppBackgrounded()
+        assertTrue(viewModel.uiState.value.isOn)
+        assertTrue(controller.hardwareOn)
+        assertEquals(offCallsBefore, controller.turnOffCalls)
+        assertTrue(store.torchState.active)
+
+        val restoredController = FakeTorchController(capabilities())
+        val restored = FlashlightViewModel(restoredController, store)
+        assertTrue(restored.uiState.value.isOn)
+        assertEquals(listOf(1), restoredController.turnOnLevels)
+
+        viewModel.setAutoOffOnExit(true)
+        assertTrue(store.settings.autoOffOnExit)
+        viewModel.onAppBackgrounded()
+        assertFalse(viewModel.uiState.value.isOn)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
+
+        val sosController = FakeTorchController(capabilities())
+        val sosStore = FakeFlashlightStore()
+        val sosViewModel = FlashlightViewModel(sosController, sosStore)
+        sosViewModel.setSosEnabled(true)
+        sosViewModel.performNextSosStep()
+        assertTrue(sosController.hardwareOn)
+        sosViewModel.onAppBackgrounded()
+        val stopped = sosViewModel.uiState.value
+        assertFalse(stopped.isOn)
+        assertFalse(stopped.isSos)
+        assertFalse(sosController.hardwareOn)
+        assertFalse(sosStore.torchState.active)
+        assertFalse(sosStore.torchState.sos)
+
+        val sosAutoStore = FakeFlashlightStore(settings = FlashlightSettings(autoOffOnExit = true))
+        val sosAutoController = FakeTorchController(capabilities())
+        val sosAutoViewModel = FlashlightViewModel(sosAutoController, sosAutoStore)
+        sosAutoViewModel.setSosEnabled(true)
+        sosAutoViewModel.performNextSosStep()
+        sosAutoViewModel.onAppBackgrounded()
+        assertFalse(sosAutoViewModel.uiState.value.isSos)
+        assertFalse(sosAutoController.hardwareOn)
+        assertFalse(sosAutoStore.torchState.active)
+    }
+
+    @Test
+    fun `settings persist once per change and speed change affects next sos step`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 2),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 1))
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.setThemeMode(ThemeMode.DARK)
+        viewModel.setThemeMode(ThemeMode.DARK)
+        assertEquals(ThemeMode.DARK, store.settings.themeMode)
+        assertEquals(1, store.settingsSaves)
+
+        viewModel.setAutoOffOnExit(true)
+        assertTrue(store.settings.autoOffOnExit)
+        assertEquals(2, store.settingsSaves)
+
+        viewModel.setSosEnabled(true)
+        assertEquals(200L, viewModel.performNextSosStep())
+        assertTrue(viewModel.uiState.value.isLit)
+
+        viewModel.setSosSpeed(SosSpeed.FAST)
+        viewModel.setSosSpeed(SosSpeed.FAST)
+        assertEquals(SosSpeed.FAST, store.settings.sosSpeed)
+        assertEquals(3, store.settingsSaves)
+        assertEquals(130L, viewModel.performNextSosStep())
+        assertFalse(viewModel.uiState.value.isLit)
+
+        viewModel.setSosSpeed(SosSpeed.SLOW)
+        assertEquals(SosSpeed.SLOW, store.settings.sosSpeed)
+        assertEquals(280L, viewModel.performNextSosStep())
+        assertTrue(viewModel.uiState.value.isLit)
+    }
+
+    @Test
+    fun `brightness changes during sos apply immediately when lit or on next lit step in dark`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.setSosEnabled(true)
+        assertEquals(200L, viewModel.performNextSosStep())
+        assertEquals(listOf(2), controller.turnOnLevels)
+        assertTrue(viewModel.uiState.value.isLit)
+
+        viewModel.setBrightness(4)
+        assertEquals(listOf(2, 4), controller.turnOnLevels)
+        assertEquals(4, viewModel.uiState.value.brightnessLevel)
+        assertEquals(4, store.torchState.brightnessLevel)
+        assertTrue(store.torchState.active)
+        assertTrue(store.torchState.sos)
+
+        assertEquals(200L, viewModel.performNextSosStep()) // 熄灭步
+        assertFalse(viewModel.uiState.value.isLit)
+        assertFalse(controller.hardwareOn)
+        val onCallsBefore = controller.turnOnLevels.size
+
+        // 熄灭间隔内只更新档位，不直接操作硬件，下一步点亮时生效。
+        viewModel.setBrightness(3)
+        assertEquals(onCallsBefore, controller.turnOnLevels.size)
+        assertNull(viewModel.uiState.value.message)
+        assertEquals(3, viewModel.uiState.value.brightnessLevel)
+        assertEquals(3, store.torchState.brightnessLevel)
+        assertTrue(viewModel.uiState.value.isSos)
+
+        assertEquals(200L, viewModel.performNextSosStep()) // 点亮步使用新档位
+        assertEquals(3, controller.turnOnLevels.last())
+        assertTrue(viewModel.uiState.value.isLit)
+        assertTrue(controller.hardwareOn)
+
+        // SOS 点亮期间切换失败：保留旧档位并提示。
+        controller.turnOnResult = false
+        viewModel.setBrightness(5)
+        assertEquals(FlashlightMessage.BRIGHTNESS_FAILED, viewModel.uiState.value.message)
+        assertEquals(3, viewModel.uiState.value.brightnessLevel)
+        assertEquals(3, store.torchState.brightnessLevel)
+        assertTrue(viewModel.uiState.value.isSos)
+
+        controller.turnOnResult = true
+        viewModel.setBrightness(5)
+        assertEquals(5, controller.turnOnLevels.last())
+        assertEquals(5, viewModel.uiState.value.brightnessLevel)
+        assertEquals(5, store.torchState.brightnessLevel)
+    }
+}

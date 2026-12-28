@@ -1,4 +1,73 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">手电筒</string>
+
+    <!-- 主页 -->
+    <string name="home_title">手电筒</string>
+    <string name="home_subtitle">轻触开关，照亮手边</string>
+    <string name="action_settings">设置</string>
+    <string name="action_back">返回</string>
+    <string name="no_flash_title">未检测到闪光灯</string>
+    <string name="no_flash_desc">当前设备没有可用的闪光灯，手电筒功能不可用。</string>
+    <string name="unavailable_notice_title">闪光灯暂时不可用</string>
+    <string name="unavailable_notice_desc">可能被相机或其他应用占用，关闭占用后会自动恢复。</string>
+    <string name="power_on">关闭手电筒</string>
+    <string name="power_off">打开手电筒</string>
+    <string name="power_unavailable">手电筒不可用</string>
+    <string name="state_no_flash">设备没有闪光灯</string>
+    <string name="state_off">手电筒已关闭</string>
+    <string name="state_on">手电筒已开启</string>
+    <string name="state_sos">正在发送 SOS 求救信号</string>
+    <string name="state_sub_no_flash">有闪光灯的设备才可使用</string>
+    <string name="state_sub_off">点击上方按钮开始照明</string>
+    <string name="state_sub_on">再次轻触即可关闭</string>
+    <string name="state_sub_on_brightness">亮度 %1$d / %2$d 档 · 再次轻触可关闭</string>
+    <string name="state_sub_sos">%1$s节奏 · 再次轻触主按钮可停止</string>
+
+    <!-- SOS 卡片 -->
+    <string name="sos_title">SOS 求救</string>
+    <string name="sos_desc">按国际摩尔斯码 ··· --- ··· 循环闪烁</string>
+    <string name="sos_speed_slow">慢速</string>
+    <string name="sos_speed_standard">标准</string>
+    <string name="sos_speed_fast">快速</string>
+
+    <!-- 亮度卡片 -->
+    <string name="brightness_title">亮度</string>
+    <string name="brightness_level_value">档位 %1$d / %2$d</string>
+    <string name="brightness_low">低</string>
+    <string name="brightness_high">高</string>
+    <string name="brightness_unsupported_title">亮度不可调</string>
+    <string name="brightness_unsupported_desc">当前设备不支持调节手电筒亮度，将使用系统默认亮度。可调亮度需要 Android 13 及以上且闪光灯硬件支持多档强度。</string>
+    <string name="sos_brightness_hint">SOS 熄灭间隔中调节，会在下一次点亮时生效。</string>
+    <string name="home_footer">无需相机权限 · 常亮时离开应用仍可照明</string>
+
+    <!-- 设置页 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_section_appearance">外观</string>
+    <string name="settings_theme_title">深色模式</string>
+    <string name="settings_theme_desc">选择「跟随系统」时，随系统深浅色自动切换。</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="settings_section_behavior">使用行为</string>
+    <string name="settings_auto_off_title">离开应用时自动关闭</string>
+    <string name="settings_auto_off_desc">开启后，切到后台或锁屏会自动熄灭；关闭则保持常亮。SOS 仅在本应用内运行，退到后台会自动停止。</string>
+    <string name="settings_section_sos">SOS 求救</string>
+    <string name="settings_sos_speed_title">闪烁节奏</string>
+    <string name="settings_sos_speed_desc">完成一轮循环约：慢速 9.5 秒 · 标准 6.8 秒 · 快速 4.4 秒。</string>
+    <string name="settings_section_about">关于</string>
+    <string name="settings_about_name">应用名称</string>
+    <string name="settings_about_version">当前版本</string>
+    <string name="settings_about_source">照明来源</string>
+    <string name="settings_about_source_value">系统摄像头闪光灯（CameraManager）</string>
+    <string name="settings_privacy_title">隐私说明</string>
+    <string name="settings_privacy_body">本应用不申请相机或网络权限，不收集、不上传任何数据；所有设置与手电筒状态仅保存在本机。</string>
+
+    <!-- 底部提示 -->
+    <string name="msg_no_flash">当前设备没有闪光灯</string>
+    <string name="msg_turn_on_failed">无法打开手电筒，可能被相机或其他应用占用</string>
+    <string name="msg_turn_off_failed">无法关闭手电筒，请重试</string>
+    <string name="msg_torch_unavailable">闪光灯暂时不可用，可能被相机占用</string>
+    <string name="msg_brightness_unsupported">当前设备不支持调节亮度</string>
+    <string name="msg_brightness_failed">亮度调节失败，请重试</string>
 </resources>

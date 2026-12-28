@@ -1,0 +1,310 @@
+package com.zenkit.flashlight.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.zenkit.flashlight.data.FlashlightStore
+import com.zenkit.flashlight.domain.FlashlightSettings
+import com.zenkit.flashlight.domain.SavedTorchState
+import com.zenkit.flashlight.domain.SosPattern
+import com.zenkit.flashlight.domain.SosSpeed
+import com.zenkit.flashlight.domain.ThemeMode
+import com.zenkit.flashlight.hardware.TorchController
+import com.zenkit.flashlight.hardware.TorchEvent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * 手电筒状态机：纯同步逻辑，不依赖协程与 Android 框架，可在 JVM 单测里逐步驱动。
+ * SOS 的延时由 Compose 侧按 [performNextSosStep] 返回的时长调度。
+ */
+class FlashlightViewModel(
+    private val controller: TorchController,
+    private val store: FlashlightStore,
+) : ViewModel() {
+    private val capabilities = controller.capabilities
+    private var sosStepIndex = 0
+
+    private val _uiState = MutableStateFlow(buildInitialState())
+    val uiState: StateFlow<FlashlightUiState> = _uiState.asStateFlow()
+
+    init {
+        val saved = store.loadTorchState()
+        if (capabilities.hasFlash) {
+            restore(saved)
+        } else if (saved.active || saved.sos) {
+            // 无闪光灯设备上不保留过期的“开启”快照。
+            store.saveTorchState(SavedTorchState(brightnessLevel = 1))
+        }
+        controller.bind(::onTorchEvent)
+    }
+
+    private fun buildInitialState(): FlashlightUiState {
+        val saved = store.loadTorchState()
+        val supports = capabilities.hasFlash && capabilities.supportsBrightness
+        val maxLevel = if (supports) capabilities.maxBrightnessLevel.coerceAtLeast(1) else 1
+        val initialLevel = if (supports) saved.brightnessLevel.coerceIn(1, maxLevel) else 1
+        return FlashlightUiState(
+            capabilities = capabilities,
+            settings = store.loadSettings(),
+            torchAvailable = capabilities.hasFlash,
+            brightnessLevel = initialLevel,
+        )
+    }
+
+    private fun restore(saved: SavedTorchState) {
+        if (!saved.active) return
+        val level = _uiState.value.brightnessLevel
+        if (saved.sos) {
+            sosStepIndex = 0
+            _uiState.update { it.copy(isOn = true, isSos = true, isLit = false, brightnessLevel = level) }
+            persistTorchState()
+            return
+        }
+        if (controller.turnOn(level)) {
+            _uiState.update { it.copy(isOn = true, isSos = false, isLit = true, torchAvailable = true) }
+        } else {
+            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+            showMessage(FlashlightMessage.TURN_ON_FAILED)
+        }
+        persistTorchState()
+    }
+
+    /** 主按钮：在关闭 / 常亮之间切换；SOS 运行中点击会整体关闭。 */
+    fun onPowerClick() {
+        val state = _uiState.value
+        if (!state.hasFlash) {
+            showMessage(FlashlightMessage.NO_FLASH)
+            return
+        }
+        if (state.isSos) {
+            stopSos()
+            return
+        }
+        if (state.isOn) {
+            turnOffSteady()
+            return
+        }
+        if (!state.torchAvailable) {
+            showMessage(FlashlightMessage.TORCH_UNAVAILABLE)
+            return
+        }
+        turnOnSteady()
+    }
+
+    private fun turnOnSteady() {
+        val level = _uiState.value.brightnessLevel
+        if (controller.turnOn(level)) {
+            sosStepIndex = 0
+            _uiState.update { it.copy(isOn = true, isSos = false, isLit = true, torchAvailable = true) }
+            persistTorchState()
+        } else {
+            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+            persistTorchState()
+            showMessage(FlashlightMessage.TURN_ON_FAILED)
+        }
+    }
+
+    private fun turnOffSteady() {
+        if (controller.turnOff()) {
+            sosStepIndex = 0
+            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+            persistTorchState()
+        } else {
+            // 无法确认熄灭时保持开启态，让界面与硬件一致。
+            showMessage(FlashlightMessage.TURN_OFF_FAILED)
+        }
+    }
+
+    private fun stopSos() {
+        val ok = controller.turnOff()
+        sosStepIndex = 0
+        _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+        persistTorchState()
+        if (!ok) showMessage(FlashlightMessage.TURN_OFF_FAILED)
+    }
+
+    /** 开关 SOS 模式；开启时立即进入运行态，由 [performNextSosStep] 驱动第一步点亮。 */
+    fun setSosEnabled(enabled: Boolean) {
+        val state = _uiState.value
+        if (!state.hasFlash) {
+            if (enabled) showMessage(FlashlightMessage.NO_FLASH)
+            return
+        }
+        if (enabled) {
+            if (state.isSos) return
+            if (!state.torchAvailable) {
+                showMessage(FlashlightMessage.TORCH_UNAVAILABLE)
+                return
+            }
+            sosStepIndex = 0
+            _uiState.update { it.copy(isOn = true, isSos = true, isLit = false) }
+            persistTorchState()
+        } else {
+            if (!state.isSos) return
+            stopSos()
+        }
+    }
+
+    /**
+     * 执行 SOS 节奏的下一步并返回该步应保持的毫秒数；未处于 SOS 或执行失败时返回 0 并终止 SOS。
+     */
+    fun performNextSosStep(): Long {
+        val state = _uiState.value
+        if (!state.isSos) return 0L
+        val steps = SosPattern.steps(state.settings.sosSpeed)
+        val step = steps[sosStepIndex % steps.size]
+        sosStepIndex = (sosStepIndex + 1) % steps.size
+
+        val success = if (step.lit) {
+            controller.turnOn(state.brightnessLevel)
+        } else {
+            controller.turnOff()
+        }
+        if (!success) {
+            sosStepIndex = 0
+            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+            persistTorchState()
+            showMessage(
+                if (step.lit) FlashlightMessage.TURN_ON_FAILED else FlashlightMessage.TURN_OFF_FAILED,
+            )
+            return 0L
+        }
+        _uiState.update { it.copy(isLit = step.lit, torchAvailable = true) }
+        return step.durationMs
+    }
+
+    /** 调节亮度档位；SOS 处于熄灭间隔时仅记录档位，下一次点亮生效。 */
+    fun setBrightness(level: Int) {
+        val state = _uiState.value
+        if (!state.hasFlash) return
+        if (!capabilities.supportsBrightness) {
+            showMessage(FlashlightMessage.BRIGHTNESS_UNSUPPORTED)
+            return
+        }
+        val maxLevel = capabilities.maxBrightnessLevel.coerceAtLeast(1)
+        val clamped = level.coerceIn(1, maxLevel)
+        if (clamped == state.brightnessLevel) return
+        if (state.isLit && !controller.turnOn(clamped)) {
+            // 切换失败时保留旧档位，避免界面与硬件不一致。
+            showMessage(FlashlightMessage.BRIGHTNESS_FAILED)
+            return
+        }
+        _uiState.update { it.copy(brightnessLevel = clamped) }
+        persistTorchState()
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        if (_uiState.value.settings.themeMode == mode) return
+        updateSettings { it.copy(themeMode = mode) }
+    }
+
+    fun setSosSpeed(speed: SosSpeed) {
+        if (_uiState.value.settings.sosSpeed == speed) return
+        updateSettings { it.copy(sosSpeed = speed) }
+    }
+
+    fun setAutoOffOnExit(enabled: Boolean) {
+        if (_uiState.value.settings.autoOffOnExit == enabled) return
+        updateSettings { it.copy(autoOffOnExit = enabled) }
+    }
+
+    private fun updateSettings(transform: (FlashlightSettings) -> FlashlightSettings) {
+        _uiState.update { it.copy(settings = transform(it.settings)) }
+        store.saveSettings(_uiState.value.settings)
+    }
+
+    /**
+     * Activity 进入后台（且非配置变更）时调用：
+     * SOS 由界面动画驱动，退后台必然停止；常亮仅在开启“离开应用时自动关闭”时熄灭。
+     */
+    fun onAppBackgrounded() {
+        val state = _uiState.value
+        when {
+            state.isSos -> stopSos()
+            state.isOn && state.settings.autoOffOnExit -> turnOffSteady()
+        }
+    }
+
+    fun dismissMessage(messageId: Long) {
+        _uiState.update { state ->
+            if (state.messageId == messageId) state.copy(message = null) else state
+        }
+    }
+
+    private fun onTorchEvent(event: TorchEvent) {
+        val state = _uiState.value
+        if (!state.hasFlash) return
+        when (event) {
+            is TorchEvent.ModeChanged -> {
+                // SOS 自身会高频开关灯，回调中的开关变化不代表外部操作。
+                if (state.isSos) return
+                if (event.enabled) {
+                    if (!state.isOn) {
+                        _uiState.update {
+                            it.copy(isOn = true, isSos = false, isLit = true, torchAvailable = true)
+                        }
+                        persistTorchState()
+                    } else {
+                        _uiState.update { it.copy(isLit = true, torchAvailable = true) }
+                    }
+                } else {
+                    if (state.isOn) {
+                        _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+                        persistTorchState()
+                    } else if (!state.torchAvailable) {
+                        // 熄灭回调也意味着先前的“不可用”已解除。
+                        _uiState.update { it.copy(torchAvailable = true) }
+                    }
+                }
+            }
+
+            TorchEvent.Unavailable -> {
+                val wasActive = state.isOn || state.isSos
+                if (!state.torchAvailable && !wasActive) return
+                sosStepIndex = 0
+                _uiState.update {
+                    it.copy(
+                        isOn = false,
+                        isSos = false,
+                        isLit = false,
+                        torchAvailable = false,
+                        message = FlashlightMessage.TORCH_UNAVAILABLE,
+                        messageId = it.messageId + 1,
+                    )
+                }
+                if (wasActive) persistTorchState()
+            }
+        }
+    }
+
+    private fun persistTorchState() {
+        val state = _uiState.value
+        store.saveTorchState(
+            SavedTorchState(
+                active = state.isOn,
+                sos = state.isSos,
+                brightnessLevel = state.brightnessLevel,
+            ),
+        )
+    }
+
+    private fun showMessage(message: FlashlightMessage) {
+        _uiState.update { it.copy(message = message, messageId = it.messageId + 1) }
+    }
+
+    override fun onCleared() {
+        controller.unbind()
+        super.onCleared()
+    }
+
+    companion object {
+        fun factory(controller: TorchController, store: FlashlightStore): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { FlashlightViewModel(controller, store) }
+            }
+    }
+}
