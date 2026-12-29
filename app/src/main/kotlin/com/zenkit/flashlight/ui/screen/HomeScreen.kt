@@ -267,10 +267,14 @@ private fun StageHeader(
         AnimatedContent(
             targetState = title,
             transitionSpec = {
-                (fadeIn(FlashlightMotion.mediumTween()) +
-                    slideInVertically(FlashlightMotion.mediumTween()) { it / 5 }) togetherWith
-                    (fadeOut(FlashlightMotion.fastTween()) +
-                        slideOutVertically(FlashlightMotion.fastTween()) { -it / 5 })
+                (
+                    fadeIn(FlashlightMotion.mediumTween()) +
+                        slideInVertically(FlashlightMotion.mediumTween()) { it / 5 }
+                    ) togetherWith
+                    (
+                        fadeOut(FlashlightMotion.fastTween()) +
+                            slideOutVertically(FlashlightMotion.fastTween()) { -it / 5 }
+                        )
             },
             contentAlignment = Alignment.Center,
             label = "stageTitle",
@@ -562,10 +566,14 @@ private fun BrightnessValueLabel(
         targetState = label,
         modifier = modifier,
         transitionSpec = {
-            (fadeIn(FlashlightMotion.fastTween()) +
-                slideInVertically(FlashlightMotion.fastTween()) { it / 3 }) togetherWith
-                (fadeOut(FlashlightMotion.fastTween()) +
-                    slideOutVertically(FlashlightMotion.fastTween()) { -it / 3 })
+            (
+                fadeIn(FlashlightMotion.fastTween()) +
+                    slideInVertically(FlashlightMotion.fastTween()) { it / 3 }
+                ) togetherWith
+                (
+                    fadeOut(FlashlightMotion.fastTween()) +
+                        slideOutVertically(FlashlightMotion.fastTween()) { -it / 3 }
+                    )
         },
         contentAlignment = Alignment.Center,
         label = "stageBrightnessLabel",

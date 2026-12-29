@@ -42,8 +42,10 @@ data class FlashlightUiState(
     val hasFlash: Boolean get() = capabilities.hasFlash
     val supportsBrightness: Boolean get() = capabilities.hasFlash && capabilities.supportsBrightness
     val canUseTorch: Boolean get() = hasFlash && torchAvailable
+
     /** 有闪光灯但硬件不支持多级调光时，改用屏幕补光降级模式。 */
     val usesScreenFill: Boolean get() = hasFlash && !capabilities.supportsBrightness
+
     /** 当前亮度百分比（0..100）：多级调光按硬件档位换算，降级模式使用屏幕补光百分比。 */
     val brightnessPercent: Int
         get() = if (supportsBrightness) {
@@ -51,6 +53,7 @@ data class FlashlightUiState(
         } else {
             BrightnessScale.clampPercent(screenFillPercent)
         }
+
     /** 双击滑杆回到的默认亮度百分比：多级调光取硬件默认档位，屏幕补光为 100%。 */
     val defaultBrightnessPercent: Int
         get() = if (supportsBrightness) {
@@ -61,6 +64,7 @@ data class FlashlightUiState(
         } else {
             BrightnessScale.MAX_PERCENT
         }
+
     /** 定时关闭是否正在倒计时。 */
     val hasActiveTimer: Boolean get() = isOn && timerRemainingSeconds > 0
 }

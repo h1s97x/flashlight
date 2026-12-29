@@ -36,8 +36,10 @@ object BrightnessScale {
         return if (supportsHardwareLevels) {
             percentForHardwareLevel(hardwareLevelForPercent(clamped, maxLevel), maxLevel)
         } else {
-            (((clamped + SCREEN_FILL_STEP_PERCENT / 2) / SCREEN_FILL_STEP_PERCENT) *
-                SCREEN_FILL_STEP_PERCENT).coerceIn(MIN_PERCENT, MAX_PERCENT)
+            (
+                ((clamped + SCREEN_FILL_STEP_PERCENT / 2) / SCREEN_FILL_STEP_PERCENT) *
+                    SCREEN_FILL_STEP_PERCENT
+                ).coerceIn(MIN_PERCENT, MAX_PERCENT)
         }
     }
 }

@@ -5,7 +5,8 @@ enum class AutoOffTimer(val minutes: Int) {
     OFF(0),
     FIVE(5),
     FIFTEEN(15),
-    THIRTY(30);
+    THIRTY(30),
+    ;
 
     val totalSeconds: Int get() = minutes * 60
 }

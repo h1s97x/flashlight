@@ -35,11 +35,14 @@ class SosPatternTest {
         val standard = SosPattern.steps(SosSpeed.STANDARD)
         val fast = SosPattern.steps(SosSpeed.FAST)
 
-        assertEquals(listOf(9_520L, 6_800L, 4_420L), listOf(
-            SosPattern.cycleDurationMs(SosSpeed.SLOW),
-            SosPattern.cycleDurationMs(SosSpeed.STANDARD),
-            SosPattern.cycleDurationMs(SosSpeed.FAST),
-        ))
+        assertEquals(
+            listOf(9_520L, 6_800L, 4_420L),
+            listOf(
+                SosPattern.cycleDurationMs(SosSpeed.SLOW),
+                SosPattern.cycleDurationMs(SosSpeed.STANDARD),
+                SosPattern.cycleDurationMs(SosSpeed.FAST),
+            ),
+        )
         assertEquals(280L, slow.first().durationMs)
         assertEquals(200L, standard.first().durationMs)
         assertEquals(130L, fast.first().durationMs)
