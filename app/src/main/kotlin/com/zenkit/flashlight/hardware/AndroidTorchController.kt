@@ -11,7 +11,8 @@ import androidx.annotation.RequiresApi
 
 /**
  * 基于 CameraManager 的手电筒控制。
- * API 33+ 且硬件支持多档强度时使用 turnOnTorchWithStrengthLevel，否则退回 setTorchMode。
+ * API 33+ 且硬件支持多档强度时使用 turnOnTorchWithStrengthLevel 调光；
+ * 关闭统一使用系统公开的 setTorchMode(false)，不支持多档强度时开启也退回 setTorchMode(true)。
  * 不持有 CameraDevice，也无需 CAMERA 权限；异常统一转为 false / 不回调，由上层提示。
  */
 class AndroidTorchController(context: Context) : TorchController {
@@ -83,6 +84,8 @@ class AndroidTorchController(context: Context) : TorchController {
     override fun turnOff(): Boolean {
         val manager = cameraManager ?: return false
         val activeTarget = target ?: return false
+        // Android 官方 CameraManager 只提供 turnOnTorchWithStrengthLevel 调强度，
+        // 没有公开的 turnOffTorch；关闭统一走 setTorchMode(id, false)。
         return runCatching {
             manager.setTorchMode(activeTarget.cameraId, false)
         }.isSuccess

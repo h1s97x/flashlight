@@ -351,6 +351,155 @@ class FlashlightViewModelTest {
     }
 
     @Test
+    fun `fallback mode uses screen fill percent and persists changes`() {
+        val controller = FakeTorchController(capabilities(supportsBrightness = false))
+        val store = FakeFlashlightStore(
+            torchState = SavedTorchState(active = false, screenFillPercent = 35),
+        )
+        val viewModel = FlashlightViewModel(controller, store)
+        val initial = viewModel.uiState.value
+        assertTrue(initial.usesScreenFill)
+        assertFalse(initial.supportsBrightness)
+        assertEquals(35, initial.screenFillPercent)
+        assertEquals(35, initial.brightnessPercent)
+        assertEquals(100, initial.defaultBrightnessPercent)
+        assertTrue(controller.turnOnLevels.isEmpty())
+
+        viewModel.onPowerClick()
+        assertEquals(listOf(1), controller.turnOnLevels)
+        assertTrue(viewModel.uiState.value.isOn)
+
+        // 屏幕补光模式下调整百分比不触碰闪光灯硬件，也不弹“不支持调光”提示。
+        viewModel.setBrightnessPercent(42)
+        val changed = viewModel.uiState.value
+        assertEquals(42, changed.screenFillPercent)
+        assertEquals(42, changed.brightnessPercent)
+        assertNull(changed.message)
+        assertEquals(42, store.torchState.screenFillPercent)
+        assertEquals(listOf(1), controller.turnOnLevels)
+
+        viewModel.setBrightnessPercent(130)
+        assertEquals(100, viewModel.uiState.value.screenFillPercent)
+        assertEquals(100, store.torchState.screenFillPercent)
+        viewModel.setBrightnessPercent(-10)
+        assertEquals(0, viewModel.uiState.value.screenFillPercent)
+        assertEquals(0, store.torchState.screenFillPercent)
+
+        // 音量键微调按 5% 步进并钳制。
+        viewModel.setBrightnessPercent(50)
+        viewModel.adjustBrightnessBy(5)
+        assertEquals(55, viewModel.uiState.value.brightnessPercent)
+        viewModel.adjustBrightnessBy(-10)
+        assertEquals(45, viewModel.uiState.value.brightnessPercent)
+        viewModel.adjustBrightnessBy(-100)
+        assertEquals(0, viewModel.uiState.value.brightnessPercent)
+
+        // 长按最亮、双击回默认（屏幕补光默认 100%）。
+        viewModel.setBrightnessPercent(20)
+        viewModel.setBrightnessMax()
+        assertEquals(100, viewModel.uiState.value.screenFillPercent)
+        viewModel.setBrightnessPercent(20)
+        viewModel.resetBrightnessToDefault()
+        assertEquals(100, viewModel.uiState.value.screenFillPercent)
+
+        // 旧档位接口仍按原有约定提示不支持，且不破坏屏幕补光百分比。
+        viewModel.setBrightness(2)
+        assertEquals(FlashlightMessage.BRIGHTNESS_UNSUPPORTED, viewModel.uiState.value.message)
+        assertEquals(100, viewModel.uiState.value.screenFillPercent)
+        assertEquals(1, viewModel.uiState.value.brightnessLevel)
+    }
+
+    @Test
+    fun `fallback mode restores persisted screen fill percent with saved active state`() {
+        val controller = FakeTorchController(capabilities(supportsBrightness = false))
+        val saved = SavedTorchState(active = true, brightnessLevel = 1, screenFillPercent = 40)
+        val store = FakeFlashlightStore(torchState = saved)
+        val viewModel = FlashlightViewModel(controller, store)
+
+        val state = viewModel.uiState.value
+        assertTrue(state.isOn)
+        assertTrue(state.usesScreenFill)
+        assertEquals(40, state.screenFillPercent)
+        assertEquals(40, state.brightnessPercent)
+        assertEquals(listOf(1), controller.turnOnLevels)
+        assertEquals(saved, store.torchState)
+    }
+
+    @Test
+    fun `fallback mode clamps invalid persisted screen fill percent on startup`() {
+        val controller = FakeTorchController(capabilities(supportsBrightness = false))
+        val store = FakeFlashlightStore(
+            torchState = SavedTorchState(active = false, screenFillPercent = 160),
+        )
+        val viewModel = FlashlightViewModel(controller, store)
+        assertEquals(100, viewModel.uiState.value.screenFillPercent)
+
+        val lowStore = FakeFlashlightStore(
+            torchState = SavedTorchState(active = false, screenFillPercent = -20),
+        )
+        val lowViewModel = FlashlightViewModel(
+            FakeTorchController(capabilities(supportsBrightness = false)),
+            lowStore,
+        )
+        assertEquals(0, lowViewModel.uiState.value.screenFillPercent)
+    }
+
+    @Test
+    fun `percent brightness maps to hardware levels and supports max reset and volume steps`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        )
+        val store = FakeFlashlightStore(
+            torchState = SavedTorchState(active = false, brightnessLevel = 2),
+        )
+        val viewModel = FlashlightViewModel(controller, store)
+        val initial = viewModel.uiState.value
+        assertFalse(initial.usesScreenFill)
+        assertEquals(25, initial.brightnessPercent)
+        assertEquals(50, initial.defaultBrightnessPercent)
+
+        viewModel.onPowerClick()
+        assertEquals(listOf(2), controller.turnOnLevels)
+
+        // 0..100 百分比映射到 1..5 档；相同档位不重复调用硬件。
+        viewModel.setBrightnessPercent(100)
+        assertEquals(5, viewModel.uiState.value.brightnessLevel)
+        assertEquals(100, viewModel.uiState.value.brightnessPercent)
+        assertEquals(listOf(2, 5), controller.turnOnLevels)
+        assertEquals(5, store.torchState.brightnessLevel)
+
+        viewModel.setBrightnessPercent(50)
+        assertEquals(3, viewModel.uiState.value.brightnessLevel)
+        assertEquals(50, viewModel.uiState.value.brightnessPercent)
+        assertEquals(listOf(2, 5, 3), controller.turnOnLevels)
+
+        viewModel.setBrightnessPercent(99)
+        assertEquals(5, viewModel.uiState.value.brightnessLevel)
+        assertEquals(listOf(2, 5, 3, 5), controller.turnOnLevels)
+
+        // 长按最亮。
+        viewModel.setBrightnessPercent(30)
+        assertEquals(2, viewModel.uiState.value.brightnessLevel)
+        viewModel.setBrightnessMax()
+        assertEquals(5, viewModel.uiState.value.brightnessLevel)
+        assertEquals(100, viewModel.uiState.value.brightnessPercent)
+
+        // 双击回硬件默认档位（3 档 = 50%）。
+        viewModel.resetBrightnessToDefault()
+        assertEquals(3, viewModel.uiState.value.brightnessLevel)
+        assertEquals(50, viewModel.uiState.value.brightnessPercent)
+
+        // 音量键基于当前百分比增减后再映射硬件档位。
+        viewModel.adjustBrightnessBy(20)
+        assertEquals(4, viewModel.uiState.value.brightnessLevel)
+        assertEquals(75, viewModel.uiState.value.brightnessPercent)
+        viewModel.adjustBrightnessBy(-100)
+        assertEquals(1, viewModel.uiState.value.brightnessLevel)
+        assertEquals(0, viewModel.uiState.value.brightnessPercent)
+        assertEquals(1, store.torchState.brightnessLevel)
+    }
+
+    @Test
     fun `sos runs full morse cycle and repeats until stopped`() {
         val controller = FakeTorchController(
             capabilities(supportsBrightness = true, maxLevel = 3),

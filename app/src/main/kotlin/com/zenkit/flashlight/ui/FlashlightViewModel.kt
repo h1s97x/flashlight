@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zenkit.flashlight.data.FlashlightStore
+import com.zenkit.flashlight.domain.BrightnessScale
 import com.zenkit.flashlight.domain.FlashlightSettings
 import com.zenkit.flashlight.domain.SavedTorchState
 import com.zenkit.flashlight.domain.SosPattern
@@ -48,6 +49,11 @@ class FlashlightViewModel(
         val supports = capabilities.hasFlash && capabilities.supportsBrightness
         val maxLevel = if (supports) capabilities.maxBrightnessLevel.coerceAtLeast(1) else 1
         val initialLevel = if (supports) saved.brightnessLevel.coerceIn(1, maxLevel) else 1
+        val initialFillPercent = if (capabilities.hasFlash && !supports) {
+            saved.screenFillPercent.coerceIn(BrightnessScale.MIN_PERCENT, BrightnessScale.MAX_PERCENT)
+        } else {
+            BrightnessScale.MAX_PERCENT
+        }
         val now = clock()
         val savedTotal = saved.timerTotalSeconds.coerceIn(1, MAX_TIMER_MINUTES * 60)
         val restoredTimer = saved.active && saved.timerEndsAtMillis > now
@@ -61,6 +67,7 @@ class FlashlightViewModel(
             settings = store.loadSettings(),
             torchAvailable = capabilities.hasFlash,
             brightnessLevel = initialLevel,
+            screenFillPercent = initialFillPercent,
             timerTotalSeconds = if (remaining > 0) savedTotal else 0,
             timerRemainingSeconds = remaining,
             timerEndsAtMillis = if (remaining > 0) saved.timerEndsAtMillis else 0L,
@@ -212,6 +219,41 @@ class FlashlightViewModel(
         }
         _uiState.update { it.copy(brightnessLevel = clamped) }
         persistTorchState()
+    }
+
+    /**
+     * 按 0..100 百分比设置亮度：多级调光映射到硬件档位并实时生效；
+     * 硬件只支持开关或系统低于 Android 13 时切换到屏幕补光降级模式，只记录补光百分比。
+     */
+    fun setBrightnessPercent(percent: Int) {
+        val state = _uiState.value
+        if (!state.hasFlash) return
+        val clamped = BrightnessScale.clampPercent(percent)
+        if (state.supportsBrightness) {
+            val maxLevel = capabilities.maxBrightnessLevel.coerceAtLeast(1)
+            setBrightness(BrightnessScale.hardwareLevelForPercent(clamped, maxLevel))
+            return
+        }
+        if (clamped == state.screenFillPercent) return
+        _uiState.update { it.copy(screenFillPercent = clamped) }
+        persistTorchState()
+    }
+
+    /** 音量键微调亮度，按 [deltaPercent] 增减并钳制在 0..100。 */
+    fun adjustBrightnessBy(deltaPercent: Int) {
+        val state = _uiState.value
+        if (!state.hasFlash) return
+        setBrightnessPercent(state.brightnessPercent + deltaPercent)
+    }
+
+    /** 长按滑杆：直接调到最亮。 */
+    fun setBrightnessMax() {
+        setBrightnessPercent(BrightnessScale.MAX_PERCENT)
+    }
+
+    /** 双击滑杆：回到默认亮度档位（硬件默认档位或屏幕补光 100%）。 */
+    fun resetBrightnessToDefault() {
+        setBrightnessPercent(_uiState.value.defaultBrightnessPercent)
     }
 
     /**
@@ -373,6 +415,7 @@ class FlashlightViewModel(
                 brightnessLevel = state.brightnessLevel,
                 timerTotalSeconds = if (timerActive) state.timerTotalSeconds else 0,
                 timerEndsAtMillis = if (timerActive) state.timerEndsAtMillis else 0L,
+                screenFillPercent = state.screenFillPercent,
             ),
         )
     }
