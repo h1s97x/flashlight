@@ -50,6 +50,7 @@ The format is based on Keep a Changelog.
 - The timer pill is disabled when the torch is off and no timer is active, and the arc brightness slider exposes an accessibility `setProgress` action that reuses snap and commit behavior.
 - The notification "stop" action now keeps the foreground session and notification alive when extinguishing fails (while SOS or the timer is still active), instead of stopping the service and leaving SOS blinking or the countdown without a driver; the user can retry from the notification.
 - Home stage SOS / timer pills and the header settings button now expose full 48dp touch targets while keeping the compact 38dp pill visuals.
+- Settings segmented controls now keep every segment's clickable height at the full 48dp while retaining the 4dp inset selection pill.
 
 ## [0.0.1] - 2026-12-29
 
