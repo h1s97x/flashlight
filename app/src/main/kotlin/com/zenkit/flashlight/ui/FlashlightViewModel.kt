@@ -29,14 +29,28 @@ class FlashlightViewModel(
 ) : ViewModel() {
     private val capabilities = controller.capabilities
     private var sosStepIndex = 0
+    private val initialSavedState = store.loadTorchState()
+    private val initialClockMillis = clock()
 
-    private val _uiState = MutableStateFlow(buildInitialState())
+    private val _uiState = MutableStateFlow(buildInitialState(initialSavedState, initialClockMillis))
     val uiState: StateFlow<FlashlightUiState> = _uiState.asStateFlow()
 
     init {
-        val saved = store.loadTorchState()
+        val saved = initialSavedState
         if (capabilities.hasFlash) {
-            restore(saved)
+            if (saved.hasExpiredTimer(initialClockMillis)) {
+                // 进程不在期间定时已经到点：尊重自动关闭，不再把照明重新点亮，并清掉过期快照。
+                store.saveTorchState(
+                    SavedTorchState(
+                        active = false,
+                        sos = false,
+                        brightnessLevel = _uiState.value.brightnessLevel,
+                        screenFillPercent = _uiState.value.screenFillPercent,
+                    ),
+                )
+            } else {
+                restore(saved)
+            }
         } else if (saved.active || saved.sos) {
             // 无闪光灯设备上不保留过期的“开启”快照。
             store.saveTorchState(SavedTorchState(brightnessLevel = 1))
@@ -44,8 +58,7 @@ class FlashlightViewModel(
         controller.bind(::onTorchEvent)
     }
 
-    private fun buildInitialState(): FlashlightUiState {
-        val saved = store.loadTorchState()
+    private fun buildInitialState(saved: SavedTorchState, now: Long): FlashlightUiState {
         val supports = capabilities.hasFlash && capabilities.supportsBrightness
         val maxLevel = if (supports) capabilities.maxBrightnessLevel.coerceAtLeast(1) else 1
         val initialLevel = if (supports) saved.brightnessLevel.coerceIn(1, maxLevel) else 1
@@ -54,9 +67,9 @@ class FlashlightViewModel(
         } else {
             BrightnessScale.MAX_PERCENT
         }
-        val now = clock()
         val savedTotal = saved.timerTotalSeconds.coerceIn(1, MAX_TIMER_MINUTES * 60)
-        val restoredTimer = saved.active && saved.timerEndsAtMillis > now
+        val timerExpired = saved.hasExpiredTimer(now)
+        val restoredTimer = saved.active && !timerExpired && saved.timerEndsAtMillis > now
         val remaining = if (restoredTimer) {
             ((saved.timerEndsAtMillis - now + 999L) / 1000L).toInt().coerceIn(1, savedTotal)
         } else {
@@ -73,6 +86,12 @@ class FlashlightViewModel(
             timerEndsAtMillis = if (remaining > 0) saved.timerEndsAtMillis else 0L,
         )
     }
+
+    private fun SavedTorchState.hasExpiredTimer(now: Long): Boolean =
+        active &&
+            timerTotalSeconds in 1..MAX_TIMER_MINUTES * 60 &&
+            timerEndsAtMillis > 0L &&
+            timerEndsAtMillis <= now
 
     private fun restore(saved: SavedTorchState) {
         if (!saved.active) return
@@ -309,12 +328,28 @@ class FlashlightViewModel(
     fun tickTimer() {
         val state = _uiState.value
         if (!state.isOn || state.timerRemainingSeconds <= 0) {
-            if (state.timerTotalSeconds != 0 || state.timerRemainingSeconds != 0) {
+            if (state.timerTotalSeconds != 0 ||
+                state.timerRemainingSeconds != 0 ||
+                state.timerEndsAtMillis != 0L
+            ) {
                 _uiState.update { it.withTimerCleared() }
+                persistTorchState()
             }
             return
         }
-        val remaining = state.timerRemainingSeconds - 1
+        val decremented = state.timerRemainingSeconds - 1
+        // 主线程被挂起 / 进入休眠后一秒回调可能明显迟到：同时按截止时间换算剩余秒数并取较小值，
+        // 保证倒计时不会慢于真实时间，也不会因为时钟回拨而变大。
+        val byDeadline = if (state.timerEndsAtMillis > 0L) {
+            val millisLeft = state.timerEndsAtMillis - clock()
+            when {
+                millisLeft <= 0L -> 0
+                else -> ((millisLeft + 999L) / 1000L).toInt()
+            }
+        } else {
+            decremented
+        }
+        val remaining = minOf(decremented, byDeadline).coerceAtLeast(0)
         if (remaining > 0) {
             _uiState.update { it.copy(timerRemainingSeconds = remaining) }
             return

@@ -1154,16 +1154,53 @@ class FlashlightViewModelTest {
         assertEquals(0, store.torchState.timerTotalSeconds)
         assertEquals(0L, store.torchState.timerEndsAtMillis)
 
-        // 进程在定时结束后重启：不再恢复定时，照明保持。
+        // 进程在定时结束后重启：不再恢复定时，并尊重自动关闭不再重新点亮照明。
         restored.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
         now += 300_000L
         val expiredController = FakeTorchController(capabilities())
         val expired = FlashlightViewModel(expiredController, store) { now }
+        assertFalse(expired.uiState.value.isOn)
+        assertFalse(expired.uiState.value.isLit)
         assertEquals(0, expired.uiState.value.timerTotalSeconds)
         assertEquals(0, expired.uiState.value.timerRemainingSeconds)
         assertFalse(expired.uiState.value.hasActiveTimer)
-        assertTrue(expired.uiState.value.isOn)
+        assertTrue(expiredController.turnOnLevels.isEmpty())
+        assertFalse(expiredController.hardwareOn)
+        assertFalse(store.torchState.active)
         assertEquals(0, store.torchState.timerTotalSeconds)
         assertEquals(0L, store.torchState.timerEndsAtMillis)
+    }
+
+    @Test
+    fun `timer tick catches up after long delay and ignores backwards clock`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        var now = 1_000_000L
+        val viewModel = FlashlightViewModel(controller, store) { now }
+        viewModel.onPowerClick()
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        assertEquals(now + 300_000L, store.torchState.timerEndsAtMillis)
+
+        // 模拟主线程被挂起 12.5 秒，只补跑一次 tick 也应立刻追到剩余 288 秒。
+        now += 12_500L
+        viewModel.tickTimer()
+        assertEquals(288, viewModel.uiState.value.timerRemainingSeconds)
+        assertTrue(viewModel.uiState.value.isOn)
+
+        // 系统时钟回拨时倒计时不会倒退变大，仍按最小一秒继续。
+        now -= 50_000L
+        viewModel.tickTimer()
+        assertEquals(287, viewModel.uiState.value.timerRemainingSeconds)
+
+        // 时钟已越过截止时间：本次 tick 立即到点关闭。
+        now = 1_000_000L + 300_000L + 1L
+        viewModel.tickTimer()
+        val expired = viewModel.uiState.value
+        assertFalse(expired.isOn)
+        assertFalse(expired.isLit)
+        assertEquals(0, expired.timerTotalSeconds)
+        assertEquals(0, expired.timerRemainingSeconds)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
     }
 }
