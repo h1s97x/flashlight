@@ -24,7 +24,7 @@ The format is based on Keep a Changelog.
 - ColorOS-style main stage: centered state title (`手电筒开` / `手电筒关`), blurred dark scene background, nearly full-screen deep-gray rounded card, bottom-centered glowing flashlight icon as power switch, SOS / timer pills and `mm:ss` timer countdown with dropdown presets.
 - Custom Canvas arc brightness slider: follows the finger in real time, snaps to hardware levels (or 5% steps in screen-fill fallback) on release, tick dots as scale hint, spring / haptic feedback, beam and halo that expand with brightness, chromatic dispersion edges at high brightness, long-press for max and double-tap for default.
 - Percent-based brightness control (`BrightnessScale`, `BrightnessArc`): maps the 0–100 slider to Android 13+ multi-level torch strength and adds the screen-fill fallback for single-level / pre-Android 13 devices (`screenBrightness = 1f`, warm-white / white fill stage and explicit notice; no `WRITE_SETTINGS`), plus volume-key ±5% fine adjustment in the activity.
-- Persist brightness percent / screen-fill percent in torch snapshots; add pure unit tests for brightness mapping / clamping / snapping, arc angle and touch-point conversion, geometry monotonicity, fallback persistence / restore and max / reset / volume adjustment paths (55 JVM tests total).
+- Persist brightness percent / screen-fill percent in torch snapshots; add pure unit tests for brightness mapping / clamping / snapping, arc angle and touch-point conversion, geometry monotonicity, fallback persistence / restore, volume-key hardware stepping and timer suspend / expired-restart paths (58 JVM tests total).
 
 ### Changed
 
