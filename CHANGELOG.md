@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-30
+
 ### Added
 
 - v2 frontend foundation: `FlashlightMotion` motion tokens (durations, easings, press / bounce springs, stagger steps) and `FlashlightInteractions` (press-bounce modifier, lightweight haptics, staggered entrance modifier).
@@ -26,12 +28,10 @@ The format is based on Keep a Changelog.
 
 ### Changed
 
+- Release version `0.0.2` (`VERSION_NAME=0.0.2`, `VERSION_CODE=2`), packaging the ColorOS stage UI, percentage dimming, foreground session service, quick Settings tile, auto-off timer and robustness fixes above.
 - Background behaviour: SOS and auto-off timer now continue via the foreground service; only the "turn off when leaving the app" setting stops SOS on background, and the setting description / README / TODO were updated accordingly.
 - Permissions: declared `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_SPECIAL_USE`; Android 13+ requests `POST_NOTIFICATIONS` when a session starts (denial still lets the service run).
 - CHANGELOG opening line now says "Flashlight" instead of "ZenKit Flashlight"; historical entries are unchanged.
-
-### Changed
-
 - Unified project license to Apache-2.0 (Copyright 2026 H1S97X).
 - Visual refresh: 26dp card / 30dp large / 16dp small radii, power button press-to-0.92 spring with lit halo and two expanding rings, spring-sliding segmented control indicator, fully tappable toggle rows, 48dp touch targets and tabular numerals.
 - Motion refresh: staggered section entrance on home and settings, animated state title / subtitle / brightness value transitions, slide + fade navigation between home and settings, layered background glow that breathes with torch and SOS state.
