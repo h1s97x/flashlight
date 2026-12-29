@@ -721,4 +721,60 @@ class FlashlightViewModelTest {
         assertEquals(5, viewModel.uiState.value.brightnessLevel)
         assertEquals(5, store.torchState.brightnessLevel)
     }
+
+    @Test
+    fun `sos step index tracks rhythm progress and clears when sos ends`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 3),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel = FlashlightViewModel(controller, store)
+        assertEquals(-1, viewModel.uiState.value.sosStep)
+
+        viewModel.setSosEnabled(true)
+        assertEquals(-1, viewModel.uiState.value.sosStep)
+        val steps = SosPattern.steps(SosSpeed.STANDARD)
+        for (index in 0 until SosPattern.STEPS_PER_CYCLE + 1) {
+            assertEquals(steps[index % steps.size].durationMs, viewModel.performNextSosStep())
+            assertEquals(index % steps.size, viewModel.uiState.value.sosStep)
+        }
+
+        viewModel.setSosEnabled(false)
+        assertEquals(-1, viewModel.uiState.value.sosStep)
+
+        viewModel.onPowerClick()
+        assertTrue(viewModel.uiState.value.isOn)
+        assertEquals(-1, viewModel.uiState.value.sosStep)
+        viewModel.onPowerClick()
+        assertEquals(-1, viewModel.uiState.value.sosStep)
+
+        viewModel.setSosEnabled(true)
+        viewModel.performNextSosStep()
+        assertEquals(0, viewModel.uiState.value.sosStep)
+        controller.emit(TorchEvent.Unavailable)
+        assertEquals(-1, viewModel.uiState.value.sosStep)
+
+        // SOS 自身闪烁触发的开关回调既不推进也不清除节奏索引。
+        val restoredController = FakeTorchController(capabilities())
+        val restoredStore = FakeFlashlightStore(
+            torchState = SavedTorchState(active = true, sos = true, brightnessLevel = 1),
+        )
+        val restored = FlashlightViewModel(restoredController, restoredStore)
+        assertEquals(-1, restored.uiState.value.sosStep)
+        restored.performNextSosStep()
+        assertEquals(0, restored.uiState.value.sosStep)
+        assertTrue(restored.uiState.value.isLit)
+        restoredController.emit(TorchEvent.ModeChanged(false))
+        assertEquals(0, restored.uiState.value.sosStep)
+        assertTrue(restored.uiState.value.isSos)
+
+        // 节奏步执行失败中止 SOS 时也会复位。
+        controller.emit(TorchEvent.ModeChanged(false))
+        viewModel.setSosEnabled(true)
+        viewModel.performNextSosStep()
+        assertEquals(0, viewModel.uiState.value.sosStep)
+        controller.turnOffResult = false
+        assertEquals(0L, viewModel.performNextSosStep())
+        assertEquals(-1, viewModel.uiState.value.sosStep)
+    }
 }

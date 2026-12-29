@@ -21,6 +21,8 @@ data class FlashlightUiState(
     val isSos: Boolean = false,
     /** 当前瞬间 LED 是否点亮：常亮为 true，SOS 随节奏交替。 */
     val isLit: Boolean = false,
+    /** SOS 最近执行的节奏步索引（0..17），未在 SOS 时为 -1，用于界面展示节奏进度。 */
+    val sosStep: Int = -1,
     /** 闪光灯是否可用；被相机占用或系统标记不可用时为 false，恢复后回到 true。 */
     val torchAvailable: Boolean = true,
     val brightnessLevel: Int = 1,

@@ -60,14 +60,14 @@ class FlashlightViewModel(
         val level = _uiState.value.brightnessLevel
         if (saved.sos) {
             sosStepIndex = 0
-            _uiState.update { it.copy(isOn = true, isSos = true, isLit = false, brightnessLevel = level) }
+            _uiState.update { it.copy(isOn = true, isSos = true, isLit = false, sosStep = -1, brightnessLevel = level) }
             persistTorchState()
             return
         }
         if (controller.turnOn(level)) {
-            _uiState.update { it.copy(isOn = true, isSos = false, isLit = true, torchAvailable = true) }
+            _uiState.update { it.copy(isOn = true, isSos = false, isLit = true, sosStep = -1, torchAvailable = true) }
         } else {
-            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
             showMessage(FlashlightMessage.TURN_ON_FAILED)
         }
         persistTorchState()
@@ -99,10 +99,10 @@ class FlashlightViewModel(
         val level = _uiState.value.brightnessLevel
         if (controller.turnOn(level)) {
             sosStepIndex = 0
-            _uiState.update { it.copy(isOn = true, isSos = false, isLit = true, torchAvailable = true) }
+            _uiState.update { it.copy(isOn = true, isSos = false, isLit = true, sosStep = -1, torchAvailable = true) }
             persistTorchState()
         } else {
-            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
             persistTorchState()
             showMessage(FlashlightMessage.TURN_ON_FAILED)
         }
@@ -111,7 +111,7 @@ class FlashlightViewModel(
     private fun turnOffSteady() {
         if (controller.turnOff()) {
             sosStepIndex = 0
-            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
             persistTorchState()
         } else {
             // 无法确认熄灭时保持开启态，让界面与硬件一致。
@@ -122,7 +122,7 @@ class FlashlightViewModel(
     private fun stopSos() {
         val ok = controller.turnOff()
         sosStepIndex = 0
-        _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+        _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
         persistTorchState()
         if (!ok) showMessage(FlashlightMessage.TURN_OFF_FAILED)
     }
@@ -141,7 +141,7 @@ class FlashlightViewModel(
                 return
             }
             sosStepIndex = 0
-            _uiState.update { it.copy(isOn = true, isSos = true, isLit = false) }
+            _uiState.update { it.copy(isOn = true, isSos = true, isLit = false, sosStep = -1) }
             persistTorchState()
         } else {
             if (!state.isSos) return
@@ -156,7 +156,8 @@ class FlashlightViewModel(
         val state = _uiState.value
         if (!state.isSos) return 0L
         val steps = SosPattern.steps(state.settings.sosSpeed)
-        val step = steps[sosStepIndex % steps.size]
+        val stepIndex = sosStepIndex % steps.size
+        val step = steps[stepIndex]
         sosStepIndex = (sosStepIndex + 1) % steps.size
 
         val success = if (step.lit) {
@@ -166,14 +167,14 @@ class FlashlightViewModel(
         }
         if (!success) {
             sosStepIndex = 0
-            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
             persistTorchState()
             showMessage(
                 if (step.lit) FlashlightMessage.TURN_ON_FAILED else FlashlightMessage.TURN_OFF_FAILED,
             )
             return 0L
         }
-        _uiState.update { it.copy(isLit = step.lit, torchAvailable = true) }
+        _uiState.update { it.copy(isLit = step.lit, sosStep = stepIndex, torchAvailable = true) }
         return step.durationMs
     }
 
@@ -245,7 +246,7 @@ class FlashlightViewModel(
                 if (event.enabled) {
                     if (!state.isOn) {
                         _uiState.update {
-                            it.copy(isOn = true, isSos = false, isLit = true, torchAvailable = true)
+                            it.copy(isOn = true, isSos = false, isLit = true, sosStep = -1, torchAvailable = true)
                         }
                         persistTorchState()
                     } else {
@@ -253,7 +254,7 @@ class FlashlightViewModel(
                     }
                 } else {
                     if (state.isOn) {
-                        _uiState.update { it.copy(isOn = false, isSos = false, isLit = false) }
+                        _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
                         persistTorchState()
                     } else if (!state.torchAvailable) {
                         // 熄灭回调也意味着先前的“不可用”已解除。
@@ -271,6 +272,7 @@ class FlashlightViewModel(
                         isOn = false,
                         isSos = false,
                         isLit = false,
+                        sosStep = -1,
                         torchAvailable = false,
                         message = FlashlightMessage.TORCH_UNAVAILABLE,
                         messageId = it.messageId + 1,
