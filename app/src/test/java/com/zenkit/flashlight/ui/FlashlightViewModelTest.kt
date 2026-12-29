@@ -647,6 +647,43 @@ class FlashlightViewModelTest {
     }
 
     @Test
+    fun `sos stop failure keeps sos active and reports instead of pretending off`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 3),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.setSosEnabled(true)
+        viewModel.performNextSosStep()
+        assertTrue(viewModel.uiState.value.isLit)
+
+        controller.turnOffResult = false
+        viewModel.onPowerClick()
+        val failed = viewModel.uiState.value
+        assertTrue(failed.isOn)
+        assertTrue(failed.isSos)
+        assertTrue(failed.isLit)
+        assertEquals(FlashlightMessage.TURN_OFF_FAILED, failed.message)
+        assertTrue(store.torchState.active)
+        assertTrue(store.torchState.sos)
+
+        // 下一步按节奏继续尝试熄灭，成功后 SOS 仍保持运行直到用户再次停止。
+        controller.turnOffResult = true
+        assertEquals(200L, viewModel.performNextSosStep())
+        assertFalse(viewModel.uiState.value.isLit)
+        assertTrue(viewModel.uiState.value.isOn)
+        assertTrue(viewModel.uiState.value.isSos)
+        assertFalse(controller.hardwareOn)
+
+        viewModel.onPowerClick()
+        val stopped = viewModel.uiState.value
+        assertFalse(stopped.isOn)
+        assertFalse(stopped.isSos)
+        assertFalse(stopped.isLit)
+        assertFalse(store.torchState.active)
+    }
+
+    @Test
     fun `power button stops running sos`() {
         val controller = FakeTorchController(
             capabilities(supportsBrightness = true, maxLevel = 3),

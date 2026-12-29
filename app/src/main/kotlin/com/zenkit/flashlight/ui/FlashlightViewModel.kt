@@ -160,11 +160,14 @@ class FlashlightViewModel(
     }
 
     private fun stopSos() {
-        val ok = controller.turnOff()
+        if (!controller.turnOff()) {
+            // 与常亮关闭失败保持一致：不谎报已关闭，保留 SOS 让下一步继续尝试熄灭并提示。
+            showMessage(FlashlightMessage.TURN_OFF_FAILED)
+            return
+        }
         sosStepIndex = 0
         _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1).withTimerCleared() }
         persistTorchState()
-        if (!ok) showMessage(FlashlightMessage.TURN_OFF_FAILED)
     }
 
     /** 开关 SOS 模式；开启时立即进入运行态，由 [performNextSosStep] 驱动第一步点亮。 */
