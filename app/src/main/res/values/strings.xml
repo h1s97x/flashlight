@@ -89,6 +89,13 @@
     <string name="session_notification_idle_text">正在准备手电筒会话</string>
     <string name="session_notification_stop_action">关闭</string>
 
+    <!-- 快捷设置磁贴 -->
+    <string name="tile_label">手电筒</string>
+    <string name="tile_subtitle_on">已开启</string>
+    <string name="tile_subtitle_off">已关闭</string>
+    <string name="tile_subtitle_sos">SOS 求救中</string>
+    <string name="tile_subtitle_unavailable">不可用</string>
+
     <!-- 底部提示 -->
     <string name="msg_no_flash">当前设备没有闪光灯</string>
     <string name="msg_turn_on_failed">无法打开手电筒，可能被相机或其他应用占用</string>
