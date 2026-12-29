@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -347,6 +348,10 @@ private fun StageControls(
     onTimerChange: (Int) -> Unit,
 ) {
     var timerMenuExpanded by remember { mutableStateOf(false) }
+    val timerEnabled = (state.canUseTorch && state.isOn) || state.hasActiveTimer
+    LaunchedEffect(timerEnabled) {
+        if (!timerEnabled) timerMenuExpanded = false
+    }
     val haptics = rememberFlashlightHaptics()
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -377,7 +382,7 @@ private fun StageControls(
                     stringResource(R.string.stage_timer_button)
                 },
                 active = state.hasActiveTimer,
-                enabled = state.canUseTorch || state.hasActiveTimer,
+                enabled = timerEnabled,
                 contentColor = contentColor,
                 activeColor = StageTimerAccent,
                 activeContentColor = StageTimerContent,
@@ -385,7 +390,7 @@ private fun StageControls(
                     TimerGlyph(modifier = Modifier.size(16.dp), tint = tint)
                 },
                 onClick = {
-                    if (state.canUseTorch || state.hasActiveTimer) {
+                    if (timerEnabled) {
                         timerMenuExpanded = true
                         haptics.tick()
                     }
@@ -410,7 +415,7 @@ private fun StageControls(
                                 },
                             )
                         },
-                        enabled = state.canUseTorch && (timer == AutoOffTimer.OFF || state.isOn),
+                        enabled = timerEnabled && (timer == AutoOffTimer.OFF || state.isOn),
                         onClick = {
                             timerMenuExpanded = false
                             haptics.tick()

@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import com.zenkit.flashlight.R
 import com.zenkit.flashlight.domain.BrightnessArc
@@ -145,6 +146,17 @@ fun BrightnessStage(
                         current = state.brightnessPercent.toFloat(),
                         range = 0f..100f,
                     )
+                    // 无障碍服务可直接按 0..100 设置进度，复用松手吸附与提交逻辑。
+                    setProgress { targetValue ->
+                        if (!enabled) return@setProgress false
+                        val snapped = BrightnessScale.snapPercent(
+                            targetValue.roundToInt(),
+                            supportsBrightness.value,
+                            maxLevel.value,
+                        )
+                        currentCommit.value(snapped)
+                        true
+                    }
                 }
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
