@@ -49,8 +49,15 @@ class FlashlightSessionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             viewModel.stopActiveLight()
-            stopSelf()
-            return START_NOT_STICKY
+            val state = viewModel.uiState.value
+            if (!state.isSos && !state.hasActiveTimer) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            // 熄灭失败时保留会话与通知，用户可再次关闭，定时倒计时也不会因服务退出而停摆。
+            startAsForeground()
+            ensureSessionJobs()
+            return START_STICKY
         }
         // startForegroundService 启动后必须尽快进入前台，即使当前已无会话待执行。
         startAsForeground()
