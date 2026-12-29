@@ -35,6 +35,7 @@ import com.zenkit.flashlight.ui.components.InfoRow
 import com.zenkit.flashlight.ui.components.SectionLabel
 import com.zenkit.flashlight.ui.components.SegmentedControl
 import com.zenkit.flashlight.ui.components.ToggleRow
+import com.zenkit.flashlight.ui.components.staggeredEntrance
 import com.zenkit.flashlight.ui.labelRes
 import com.zenkit.flashlight.ui.theme.FlashlightDesign
 
@@ -67,7 +68,8 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .staggeredEntrance(index = 0),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircleIconButton(
@@ -90,10 +92,13 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "appearance_label") {
-                    SectionLabel(stringResource(R.string.settings_section_appearance))
+                    SectionLabel(
+                        text = stringResource(R.string.settings_section_appearance),
+                        modifier = Modifier.staggeredEntrance(index = 1),
+                    )
                 }
                 item(key = "appearance") {
-                    FlashlightCard {
+                    FlashlightCard(modifier = Modifier.staggeredEntrance(index = 2)) {
                         Text(
                             text = stringResource(R.string.settings_theme_title),
                             style = MaterialTheme.typography.titleMedium,
@@ -115,10 +120,16 @@ fun SettingsScreen(
                 }
 
                 item(key = "behavior_label") {
-                    SectionLabel(stringResource(R.string.settings_section_behavior))
+                    SectionLabel(
+                        text = stringResource(R.string.settings_section_behavior),
+                        modifier = Modifier.staggeredEntrance(index = 3),
+                    )
                 }
                 item(key = "behavior") {
-                    FlashlightCard(contentPadding = 0.dp) {
+                    FlashlightCard(
+                        modifier = Modifier.staggeredEntrance(index = 4),
+                        contentPadding = 0.dp,
+                    ) {
                         ToggleRow(
                             title = stringResource(R.string.settings_auto_off_title),
                             subtitle = stringResource(R.string.settings_auto_off_desc),
@@ -129,10 +140,13 @@ fun SettingsScreen(
                 }
 
                 item(key = "sos_label") {
-                    SectionLabel(stringResource(R.string.settings_section_sos))
+                    SectionLabel(
+                        text = stringResource(R.string.settings_section_sos),
+                        modifier = Modifier.staggeredEntrance(index = 5),
+                    )
                 }
                 item(key = "sos") {
-                    FlashlightCard {
+                    FlashlightCard(modifier = Modifier.staggeredEntrance(index = 6)) {
                         Text(
                             text = stringResource(R.string.settings_sos_speed_title),
                             style = MaterialTheme.typography.titleMedium,
@@ -154,10 +168,16 @@ fun SettingsScreen(
                 }
 
                 item(key = "about_label") {
-                    SectionLabel(stringResource(R.string.settings_section_about))
+                    SectionLabel(
+                        text = stringResource(R.string.settings_section_about),
+                        modifier = Modifier.staggeredEntrance(index = 7),
+                    )
                 }
                 item(key = "about") {
-                    FlashlightCard(contentPadding = 8.dp) {
+                    FlashlightCard(
+                        modifier = Modifier.staggeredEntrance(index = 8),
+                        contentPadding = 8.dp,
+                    ) {
                         Column(modifier = Modifier.padding(horizontal = 8.dp)) {
                             InfoRow(
                                 label = stringResource(R.string.settings_about_name),
@@ -178,10 +198,13 @@ fun SettingsScreen(
                 }
 
                 item(key = "privacy_label") {
-                    SectionLabel(stringResource(R.string.settings_privacy_title))
+                    SectionLabel(
+                        text = stringResource(R.string.settings_privacy_title),
+                        modifier = Modifier.staggeredEntrance(index = 9),
+                    )
                 }
                 item(key = "privacy") {
-                    FlashlightCard {
+                    FlashlightCard(modifier = Modifier.staggeredEntrance(index = 10)) {
                         Text(
                             text = stringResource(R.string.settings_privacy_body),
                             style = MaterialTheme.typography.bodySmall,

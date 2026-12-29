@@ -1,10 +1,16 @@
 package com.zenkit.flashlight.ui
 
 import com.zenkit.flashlight.R
+import com.zenkit.flashlight.domain.BrightnessPresetKind
 import com.zenkit.flashlight.domain.SosSpeed
 import com.zenkit.flashlight.domain.ThemeMode
 
 /** 领域枚举 / 提示事件到中文文案资源的映射，UI 与提示条共用。 */
+fun BrightnessPresetKind.labelRes(): Int = when (this) {
+    BrightnessPresetKind.LOW -> R.string.brightness_low
+    BrightnessPresetKind.MEDIUM -> R.string.brightness_medium
+    BrightnessPresetKind.HIGH -> R.string.brightness_high
+}
 fun SosSpeed.labelRes(): Int = when (this) {
     SosSpeed.SLOW -> R.string.sos_speed_slow
     SosSpeed.STANDARD -> R.string.sos_speed_standard

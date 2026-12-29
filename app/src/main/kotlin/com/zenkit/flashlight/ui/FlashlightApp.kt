@@ -1,12 +1,25 @@
 package com.zenkit.flashlight.ui
 
 import android.app.Activity
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -21,7 +34,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -30,6 +45,8 @@ import com.zenkit.flashlight.domain.ThemeMode
 import com.zenkit.flashlight.ui.screen.HomeScreen
 import com.zenkit.flashlight.ui.screen.SettingsScreen
 import com.zenkit.flashlight.ui.theme.FlashlightDesign
+import com.zenkit.flashlight.ui.theme.FlashlightMotion
+import com.zenkit.flashlight.ui.theme.FlashlightSmallShape
 import com.zenkit.flashlight.ui.theme.FlashlightTheme
 import kotlinx.coroutines.delay
 
@@ -60,17 +77,22 @@ private fun FlashlightContent(
     darkTheme: Boolean,
 ) {
     var screen by rememberSaveable { mutableStateOf(FlashlightScreen.MAIN) }
-    val palette = FlashlightDesign.palette
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val view = LocalView.current
 
-    // 状态栏 / 导航栏图标随浅色或深色主题切换。
+    // 状态栏 / 导航栏图标随主题切换；手电筒或 SOS 运行期间保持屏幕常亮，避免息屏直接掐断 SOS。
+    val keepScreenOn = state.isOn || state.isSos
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = !darkTheme
             isAppearanceLightNavigationBars = !darkTheme
+        }
+        if (keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -98,27 +120,47 @@ private fun FlashlightContent(
         )
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(palette.backgroundTop, palette.backgroundBottom))),
-    ) {
-        when (screen) {
-            FlashlightScreen.MAIN -> HomeScreen(
-                state = state,
-                onPowerClick = viewModel::onPowerClick,
-                onSosEnabledChange = viewModel::setSosEnabled,
-                onBrightnessChange = viewModel::setBrightness,
-                onOpenSettings = { screen = FlashlightScreen.SETTINGS },
-            )
+    Box(modifier = Modifier.fillMaxSize()) {
+        FlashlightBackground(
+            active = state.isOn,
+            lit = state.isLit,
+            isSos = state.isSos,
+            modifier = Modifier.matchParentSize(),
+        )
+        AnimatedContent(
+            targetState = screen,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                val forward = targetState == FlashlightScreen.SETTINGS
+                val enter = fadeIn(FlashlightMotion.mediumTween()) +
+                    slideInHorizontally(FlashlightMotion.mediumTween()) { width ->
+                        if (forward) width / 5 else -width / 5
+                    }
+                val exit = fadeOut(FlashlightMotion.fastTween()) +
+                    slideOutHorizontally(FlashlightMotion.fastTween()) { width ->
+                        if (forward) -width / 8 else width / 8
+                    }
+                enter togetherWith exit
+            },
+            label = "screenTransition",
+        ) { target ->
+            when (target) {
+                FlashlightScreen.MAIN -> HomeScreen(
+                    state = state,
+                    onPowerClick = viewModel::onPowerClick,
+                    onSosEnabledChange = viewModel::setSosEnabled,
+                    onBrightnessChange = viewModel::setBrightness,
+                    onOpenSettings = { screen = FlashlightScreen.SETTINGS },
+                )
 
-            FlashlightScreen.SETTINGS -> SettingsScreen(
-                state = state,
-                onThemeModeChange = viewModel::setThemeMode,
-                onAutoOffOnExitChange = viewModel::setAutoOffOnExit,
-                onSosSpeedChange = viewModel::setSosSpeed,
-                onBack = { screen = FlashlightScreen.MAIN },
-            )
+                FlashlightScreen.SETTINGS -> SettingsScreen(
+                    state = state,
+                    onThemeModeChange = viewModel::setThemeMode,
+                    onAutoOffOnExitChange = viewModel::setAutoOffOnExit,
+                    onSosSpeedChange = viewModel::setSosSpeed,
+                    onBack = { screen = FlashlightScreen.MAIN },
+                )
+            }
         }
         SnackbarHost(
             hostState = snackbarHostState,
@@ -126,6 +168,73 @@ private fun FlashlightContent(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
+            snackbar = { data ->
+                Snackbar(
+                    snackbarData = data,
+                    shape = FlashlightSmallShape,
+                    containerColor = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    actionColor = MaterialTheme.colorScheme.inversePrimary,
+                )
+            },
         )
+    }
+}
+
+/**
+ * 动态分层背景：垂直渐变打底，右上与左下各一团径向柔光；
+ * 手电筒开启时柔光变强，SOS 时随点亮步呼吸，关闭时回到克制的静态底色。
+ */
+@Composable
+private fun FlashlightBackground(
+    active: Boolean,
+    lit: Boolean,
+    isSos: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val palette = FlashlightDesign.palette
+    val glowStrength by animateFloatAsState(
+        targetValue = when {
+            !active -> 0f
+            isSos -> if (lit) 0.9f else 0.3f
+            else -> 1f
+        },
+        animationSpec = if (isSos) tween(durationMillis = 120) else FlashlightMotion.mediumTween(),
+        label = "backgroundGlow",
+    )
+    val topGlow by animateColorAsState(
+        targetValue = palette.glow.copy(alpha = 0.055f + 0.15f * glowStrength),
+        animationSpec = if (isSos) tween(durationMillis = 120) else FlashlightMotion.mediumTween(),
+        label = "backgroundTopGlow",
+    )
+    Box(
+        modifier = modifier.background(
+            Brush.verticalGradient(listOf(palette.backgroundTop, palette.backgroundBottom)),
+        ),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val topCenter = Offset(size.width * 0.86f, size.height * 0.1f)
+            val topRadius = size.maxDimension * 0.62f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(topGlow, Color.Transparent),
+                    center = topCenter,
+                    radius = topRadius,
+                ),
+                radius = topRadius,
+                center = topCenter,
+            )
+            val bottomCenter = Offset(size.width * 0.1f, size.height * 0.82f)
+            val bottomRadius = size.maxDimension * 0.55f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.backgroundGlow, Color.Transparent),
+                    center = bottomCenter,
+                    radius = bottomRadius,
+                ),
+                radius = bottomRadius,
+                center = bottomCenter,
+            )
+        }
     }
 }

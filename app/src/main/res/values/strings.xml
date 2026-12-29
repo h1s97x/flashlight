@@ -30,11 +30,14 @@
     <string name="sos_speed_slow">慢速</string>
     <string name="sos_speed_standard">标准</string>
     <string name="sos_speed_fast">快速</string>
+    <string name="sos_rhythm_label">闪烁节奏</string>
+    <string name="sos_rhythm_desc">SOS 节奏进度：当前第 %1$d 步，共 %2$d 步</string>
 
     <!-- 亮度卡片 -->
     <string name="brightness_title">亮度</string>
     <string name="brightness_level_value">档位 %1$d / %2$d</string>
     <string name="brightness_low">低</string>
+    <string name="brightness_medium">中</string>
     <string name="brightness_high">高</string>
     <string name="brightness_unsupported_title">亮度不可调</string>
     <string name="brightness_unsupported_desc">当前设备不支持调节手电筒亮度，将使用系统默认亮度。可调亮度需要 Android 13 及以上且闪光灯硬件支持多档强度。</string>
