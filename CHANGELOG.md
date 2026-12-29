@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to ZenKit Flashlight will be documented in this file.
+All notable changes to Flashlight will be documented in this file.
 
 The format is based on Keep a Changelog.
 
@@ -15,6 +15,16 @@ The format is based on Keep a Changelog.
 - `FlashEmptyState` card for devices without a flashlight; the torch-unavailable notice now expands / collapses with animation.
 - Dedicated light and night window background resources for a dark-mode-correct cold start.
 - ZenKit icon pack v2.1 `flashlight` adaptive icon (legacy mipmap bitmaps at all densities plus 432px background / foreground), replacing the placeholder vector drawables.
+- Auto-off timer: `AutoOffTimer` presets (off / 5 / 15 / 30 minutes), home screen countdown card with `mm:ss` remaining time, expiry turns off steady light or SOS and clears the timer; 4 new ViewModel unit tests.
+- Foreground session service (`FlashlightSessionService`, `specialUse`) with a persistent notification that keeps SOS blinking and the auto-off timer running in the background / on the lock screen, with a notification stop action; app and service share one `FlashlightViewModel` in `AppContainer`.
+- Quick Settings tile (`FlashlightTileService`) showing on / off / SOS / unavailable state and toggling the torch on tap.
+- Launch screen resources (centered icon layer-list for API 26-30, Android 12+ `windowSplashScreenBackground` / `windowSplashScreenAnimatedIcon` themes for light and night) and an adaptive-icon `<monochrome>` layer.
+
+### Changed
+
+- Background behaviour: SOS and auto-off timer now continue via the foreground service; only the "turn off when leaving the app" setting stops SOS on background, and the setting description / README / TODO were updated accordingly.
+- Permissions: declared `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_SPECIAL_USE`; Android 13+ requests `POST_NOTIFICATIONS` when a session starts (denial still lets the service run).
+- CHANGELOG opening line now says "Flashlight" instead of "ZenKit Flashlight"; historical entries are unchanged.
 
 ### Changed
 
