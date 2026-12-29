@@ -33,6 +33,17 @@
     <string name="sos_rhythm_label">闪烁节奏</string>
     <string name="sos_rhythm_desc">SOS 节奏进度：当前第 %1$d 步，共 %2$d 步</string>
 
+    <!-- 定时关闭卡片 -->
+    <string name="timer_title">定时关闭</string>
+    <string name="timer_off">关闭</string>
+    <string name="timer_5_min">5 分钟</string>
+    <string name="timer_15_min">15 分钟</string>
+    <string name="timer_30_min">30 分钟</string>
+    <string name="timer_idle">未启用</string>
+    <string name="timer_remaining">%1$02d:%2$02d</string>
+    <string name="timer_desc">到达设定时间后自动关闭手电筒，手动关闭或停止 SOS 时同步取消。</string>
+    <string name="timer_desc_off">开启手电筒后可选择定时关闭时长。</string>
+
     <!-- 亮度卡片 -->
     <string name="brightness_title">亮度</string>
     <string name="brightness_level_value">档位 %1$d / %2$d</string>
@@ -54,7 +65,7 @@
     <string name="theme_dark">深色</string>
     <string name="settings_section_behavior">使用行为</string>
     <string name="settings_auto_off_title">离开应用时自动关闭</string>
-    <string name="settings_auto_off_desc">开启后，切到后台或锁屏会自动熄灭；关闭则保持常亮。SOS 仅在本应用内运行，退到后台会自动停止。</string>
+    <string name="settings_auto_off_desc">开启后，切到后台或锁屏会自动熄灭常亮并停止 SOS；关闭则常亮保持，SOS 在后台继续闪烁并显示通知，可从通知栏随时关闭。</string>
     <string name="settings_section_sos">SOS 求救</string>
     <string name="settings_sos_speed_title">闪烁节奏</string>
     <string name="settings_sos_speed_desc">完成一轮循环约：慢速 9.5 秒 · 标准 6.8 秒 · 快速 4.4 秒。</string>
@@ -65,6 +76,18 @@
     <string name="settings_about_source_value">系统摄像头闪光灯（CameraManager）</string>
     <string name="settings_privacy_title">隐私说明</string>
     <string name="settings_privacy_body">本应用不申请相机或网络权限，不收集、不上传任何数据；所有设置与手电筒状态仅保存在本机。</string>
+
+    <!-- 前台服务通知 -->
+    <string name="session_channel_name">手电筒运行状态</string>
+    <string name="session_channel_desc">显示正在运行的 SOS 闪烁与定时关闭倒计时，可直接关闭手电筒。</string>
+    <string name="session_notification_sos_title">正在发送 SOS 求救信号</string>
+    <string name="session_notification_sos_text">手电筒正按摩尔斯码循环闪烁，点击返回应用</string>
+    <string name="session_notification_sos_and_timer_text">SOS 闪烁中 · 定时关闭剩余 %1$s</string>
+    <string name="session_notification_timer_title">定时关闭进行中</string>
+    <string name="session_notification_timer_text">将在 %1$s 后自动关闭手电筒</string>
+    <string name="session_notification_idle_title">手电筒</string>
+    <string name="session_notification_idle_text">正在准备手电筒会话</string>
+    <string name="session_notification_stop_action">关闭</string>
 
     <!-- 底部提示 -->
     <string name="msg_no_flash">当前设备没有闪光灯</string>

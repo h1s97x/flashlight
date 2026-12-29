@@ -1,6 +1,7 @@
 package com.zenkit.flashlight.ui
 
 import com.zenkit.flashlight.data.FlashlightStore
+import com.zenkit.flashlight.domain.AutoOffTimer
 import com.zenkit.flashlight.domain.FlashlightSettings
 import com.zenkit.flashlight.domain.SavedTorchState
 import com.zenkit.flashlight.domain.SosPattern
@@ -581,7 +582,7 @@ class FlashlightViewModelTest {
     }
 
     @Test
-    fun `background keeps steady on unless auto off enabled and always stops sos`() {
+    fun `background keeps steady and sos on unless auto off enabled`() {
         val controller = FakeTorchController(capabilities())
         val store = FakeFlashlightStore()
         val viewModel = FlashlightViewModel(controller, store)
@@ -618,12 +619,12 @@ class FlashlightViewModelTest {
         sosViewModel.performNextSosStep()
         assertTrue(sosController.hardwareOn)
         sosViewModel.onAppBackgrounded()
-        val stopped = sosViewModel.uiState.value
-        assertFalse(stopped.isOn)
-        assertFalse(stopped.isSos)
-        assertFalse(sosController.hardwareOn)
-        assertFalse(sosStore.torchState.active)
-        assertFalse(sosStore.torchState.sos)
+        val kept = sosViewModel.uiState.value
+        assertTrue(kept.isOn)
+        assertTrue(kept.isSos)
+        assertTrue(sosController.hardwareOn)
+        assertTrue(sosStore.torchState.active)
+        assertTrue(sosStore.torchState.sos)
 
         val sosAutoStore = FakeFlashlightStore(settings = FlashlightSettings(autoOffOnExit = true))
         val sosAutoController = FakeTorchController(capabilities())
@@ -776,5 +777,146 @@ class FlashlightViewModelTest {
         controller.turnOffResult = false
         assertEquals(0L, viewModel.performNextSosStep())
         assertEquals(-1, viewModel.uiState.value.sosStep)
+    }
+
+    @Test
+    fun `auto off timer counts down and turns off steady torch when expired`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+
+        // 关闭状态下不能开启定时。
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        assertEquals(0, viewModel.uiState.value.timerTotalSeconds)
+        assertEquals(0, viewModel.uiState.value.timerRemainingSeconds)
+        assertFalse(viewModel.uiState.value.hasActiveTimer)
+
+        viewModel.onPowerClick()
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        val armed = viewModel.uiState.value
+        assertTrue(armed.hasActiveTimer)
+        assertEquals(300, armed.timerTotalSeconds)
+        assertEquals(300, armed.timerRemainingSeconds)
+
+        repeat(299) { viewModel.tickTimer() }
+        assertEquals(1, viewModel.uiState.value.timerRemainingSeconds)
+        assertTrue(viewModel.uiState.value.isOn)
+        assertTrue(controller.hardwareOn)
+
+        viewModel.tickTimer()
+        val expired = viewModel.uiState.value
+        assertFalse(expired.isOn)
+        assertFalse(expired.isLit)
+        assertEquals(0, expired.timerTotalSeconds)
+        assertEquals(0, expired.timerRemainingSeconds)
+        assertFalse(expired.hasActiveTimer)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
+
+        // 到点后再 tick 不会操作硬件。
+        val offCalls = controller.turnOffCalls
+        viewModel.tickTimer()
+        assertEquals(offCalls, controller.turnOffCalls)
+    }
+
+    @Test
+    fun `auto off timer presets reset countdown and can be cancelled`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+
+        viewModel.setAutoOffTimer(AutoOffTimer.FIFTEEN.minutes)
+        repeat(5) { viewModel.tickTimer() }
+        assertEquals(895, viewModel.uiState.value.timerRemainingSeconds)
+
+        // 选择新档位会以完整时长重新开始。
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        assertEquals(300, viewModel.uiState.value.timerTotalSeconds)
+        assertEquals(300, viewModel.uiState.value.timerRemainingSeconds)
+
+        // 重复选择当前档位不重置正在进行的倒计时。
+        viewModel.tickTimer()
+        assertEquals(299, viewModel.uiState.value.timerRemainingSeconds)
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        assertEquals(299, viewModel.uiState.value.timerRemainingSeconds)
+
+        // 选择“关闭”取消定时，照明与硬件保持开启。
+        viewModel.setAutoOffTimer(AutoOffTimer.OFF.minutes)
+        assertEquals(0, viewModel.uiState.value.timerTotalSeconds)
+        assertEquals(0, viewModel.uiState.value.timerRemainingSeconds)
+        assertFalse(viewModel.uiState.value.hasActiveTimer)
+        assertTrue(viewModel.uiState.value.isOn)
+        assertTrue(controller.hardwareOn)
+
+        // 手动关闭手电筒会同时清空定时。
+        viewModel.setAutoOffTimer(AutoOffTimer.THIRTY.minutes)
+        assertEquals(1800, viewModel.uiState.value.timerRemainingSeconds)
+        viewModel.onPowerClick()
+        assertFalse(viewModel.uiState.value.isOn)
+        assertEquals(0, viewModel.uiState.value.timerTotalSeconds)
+        assertEquals(0, viewModel.uiState.value.timerRemainingSeconds)
+    }
+
+    @Test
+    fun `auto off timer expires during sos and clears on manual stop`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 3),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.setSosEnabled(true)
+        viewModel.performNextSosStep()
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        assertTrue(viewModel.uiState.value.hasActiveTimer)
+        assertEquals(300, viewModel.uiState.value.timerRemainingSeconds)
+
+        // SOS 运行中手动停止，定时同步取消。
+        viewModel.setSosEnabled(false)
+        assertEquals(0, viewModel.uiState.value.timerTotalSeconds)
+        assertEquals(0, viewModel.uiState.value.timerRemainingSeconds)
+
+        // 再次开启 SOS + 定时，倒计时结束时连 SOS 一并停止。
+        viewModel.setSosEnabled(true)
+        viewModel.performNextSosStep()
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        repeat(300) { viewModel.tickTimer() }
+        val expired = viewModel.uiState.value
+        assertFalse(expired.isOn)
+        assertFalse(expired.isSos)
+        assertFalse(expired.isLit)
+        assertEquals(0, expired.timerTotalSeconds)
+        assertEquals(0, expired.timerRemainingSeconds)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
+        assertFalse(store.torchState.sos)
+        assertEquals(0L, viewModel.performNextSosStep())
+    }
+
+    @Test
+    fun `auto off timer clears when torch becomes unavailable`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        assertTrue(viewModel.uiState.value.hasActiveTimer)
+
+        controller.emit(TorchEvent.Unavailable)
+        val unavailable = viewModel.uiState.value
+        assertFalse(unavailable.isOn)
+        assertEquals(0, unavailable.timerTotalSeconds)
+        assertEquals(0, unavailable.timerRemainingSeconds)
+        assertFalse(unavailable.hasActiveTimer)
+
+        controller.emit(TorchEvent.ModeChanged(false))
+        viewModel.onPowerClick()
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        assertTrue(viewModel.uiState.value.hasActiveTimer)
+        viewModel.stopActiveLight()
+        assertFalse(viewModel.uiState.value.isOn)
+        assertEquals(0, viewModel.uiState.value.timerRemainingSeconds)
+        assertFalse(controller.hardwareOn)
     }
 }

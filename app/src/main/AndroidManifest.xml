@@ -6,6 +6,11 @@
         android:name="android.hardware.camera.flash"
         android:required="false" />
 
+    <!-- 后台 / 锁屏保持 SOS 与定时关闭：会话前台服务 + 可选的通知权限（Android 13+） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:name=".FlashlightApplication"
         android:allowBackup="true"
@@ -18,12 +23,22 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.ZenKitFlashlight">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".service.FlashlightSessionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="SOS blinking and auto-off timer for the flashlight" />
+        </service>
     </application>
 
 </manifest>

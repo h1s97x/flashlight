@@ -118,6 +118,26 @@ fun WarningGlyph(
 }
 
 @Composable
+fun TimerGlyph(
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+) {
+    Canvas(modifier) {
+        val u = size.minDimension / 24f
+        val sw = 1.9f * u
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val center = Offset(12f * u, 13f * u)
+        drawCircle(tint, radius = 8f * u, center = center, style = stroke)
+        // 顶部按钮与铭牌
+        drawLine(tint, Offset(12f * u, 5f * u), Offset(12f * u, 2.4f * u), sw, StrokeCap.Round)
+        drawLine(tint, Offset(8.6f * u, 2.4f * u), Offset(15.4f * u, 2.4f * u), sw, StrokeCap.Round)
+        // 指针
+        drawLine(tint, center, Offset(12f * u, 8.2f * u), sw, StrokeCap.Round)
+        drawLine(tint, center, Offset(16f * u, 14.6f * u), sw, StrokeCap.Round)
+    }
+}
+
+@Composable
 fun BrightnessGlyph(
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,

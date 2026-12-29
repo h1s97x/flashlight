@@ -1,7 +1,13 @@
 package com.zenkit.flashlight.ui
 
+import android.Manifest
 import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -40,15 +46,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.zenkit.flashlight.domain.ThemeMode
+import com.zenkit.flashlight.service.FlashlightSessionService
 import com.zenkit.flashlight.ui.screen.HomeScreen
 import com.zenkit.flashlight.ui.screen.SettingsScreen
 import com.zenkit.flashlight.ui.theme.FlashlightDesign
 import com.zenkit.flashlight.ui.theme.FlashlightMotion
 import com.zenkit.flashlight.ui.theme.FlashlightSmallShape
 import com.zenkit.flashlight.ui.theme.FlashlightTheme
-import kotlinx.coroutines.delay
 
 private enum class FlashlightScreen {
     MAIN,
@@ -96,15 +103,24 @@ private fun FlashlightContent(
         }
     }
 
-    // SOS 节奏循环放在根节点：进入设置页时也必须继续运行。
-    val sosRunning = state.isSos
-    val sosSpeed = state.settings.sosSpeed
-    LaunchedEffect(sosRunning, sosSpeed) {
-        if (!sosRunning) return@LaunchedEffect
-        while (true) {
-            val durationMs = viewModel.performNextSosStep()
-            if (durationMs <= 0L) break
-            delay(durationMs)
+    // SOS 与定时关闭由前台服务驱动：进入设置页、切到后台或锁屏时都能继续运行。
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* 拒绝通知权限时仍启动服务，SOS / 定时在系统任务管理器中可见 */ }
+    LaunchedEffect(state.isSos, state.hasActiveTimer) {
+        val serviceIntent = Intent(context, FlashlightSessionService::class.java)
+        if (state.isSos || state.hasActiveTimer) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            ContextCompat.startForegroundService(context, serviceIntent)
+        } else {
+            context.stopService(serviceIntent)
         }
     }
 
@@ -150,6 +166,7 @@ private fun FlashlightContent(
                     onPowerClick = viewModel::onPowerClick,
                     onSosEnabledChange = viewModel::setSosEnabled,
                     onBrightnessChange = viewModel::setBrightness,
+                    onTimerChange = viewModel::setAutoOffTimer,
                     onOpenSettings = { screen = FlashlightScreen.SETTINGS },
                 )
 

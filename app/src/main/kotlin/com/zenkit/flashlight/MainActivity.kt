@@ -4,16 +4,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import com.zenkit.flashlight.ui.FlashlightApp
 import com.zenkit.flashlight.ui.FlashlightViewModel
 
 class MainActivity : ComponentActivity() {
     private val container get() = (application as FlashlightApplication).container
 
-    private val viewModel: FlashlightViewModel by viewModels {
-        FlashlightViewModel.factory(container.torchController, container.flashlightStore)
-    }
+    private val viewModel: FlashlightViewModel get() = container.flashlightViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

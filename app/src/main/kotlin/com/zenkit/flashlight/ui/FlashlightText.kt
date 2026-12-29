@@ -1,6 +1,7 @@
 package com.zenkit.flashlight.ui
 
 import com.zenkit.flashlight.R
+import com.zenkit.flashlight.domain.AutoOffTimer
 import com.zenkit.flashlight.domain.BrightnessPresetKind
 import com.zenkit.flashlight.domain.SosSpeed
 import com.zenkit.flashlight.domain.ThemeMode
@@ -21,6 +22,13 @@ fun ThemeMode.labelRes(): Int = when (this) {
     ThemeMode.SYSTEM -> R.string.theme_system
     ThemeMode.LIGHT -> R.string.theme_light
     ThemeMode.DARK -> R.string.theme_dark
+}
+
+fun AutoOffTimer.labelRes(): Int = when (this) {
+    AutoOffTimer.OFF -> R.string.timer_off
+    AutoOffTimer.FIVE -> R.string.timer_5_min
+    AutoOffTimer.FIFTEEN -> R.string.timer_15_min
+    AutoOffTimer.THIRTY -> R.string.timer_30_min
 }
 
 fun FlashlightMessage.textRes(): Int = when (this) {

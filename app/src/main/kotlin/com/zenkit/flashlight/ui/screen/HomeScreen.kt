@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.flashlight.R
+import com.zenkit.flashlight.domain.AutoOffTimer
 import com.zenkit.flashlight.domain.BrightnessPresets
 import com.zenkit.flashlight.domain.SosPattern
 import com.zenkit.flashlight.ui.FlashlightUiState
@@ -64,6 +65,7 @@ import com.zenkit.flashlight.ui.components.FlashlightCard
 import com.zenkit.flashlight.ui.components.NoticeCard
 import com.zenkit.flashlight.ui.components.PowerButton
 import com.zenkit.flashlight.ui.components.SettingsGlyph
+import com.zenkit.flashlight.ui.components.TimerGlyph
 import com.zenkit.flashlight.ui.components.pressBounce
 import com.zenkit.flashlight.ui.components.rememberFlashlightHaptics
 import com.zenkit.flashlight.ui.components.staggeredEntrance
@@ -86,6 +88,7 @@ fun HomeScreen(
     onPowerClick: () -> Unit,
     onSosEnabledChange: (Boolean) -> Unit,
     onBrightnessChange: (Int) -> Unit,
+    onTimerChange: (Int) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val palette = FlashlightDesign.palette
@@ -186,6 +189,12 @@ fun HomeScreen(
                     onBrightnessChange = onBrightnessChange,
                     modifier = Modifier.staggeredEntrance(index = 4),
                 )
+                Spacer(Modifier.height(12.dp))
+                TimerCard(
+                    state = state,
+                    onTimerChange = onTimerChange,
+                    modifier = Modifier.staggeredEntrance(index = 5),
+                )
             } else {
                 FlashEmptyState(
                     title = stringResource(R.string.no_flash_title),
@@ -201,7 +210,7 @@ fun HomeScreen(
                 text = stringResource(R.string.home_footer),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .staggeredEntrance(index = 5),
+                    .staggeredEntrance(index = 6),
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.mutedText,
                 textAlign = TextAlign.Center,
@@ -532,7 +541,7 @@ private fun BrightnessCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 presets.forEach { preset ->
-                    BrightnessPresetChip(
+                    ChoiceChip(
                         label = stringResource(preset.kind.labelRes()),
                         selected = state.brightnessLevel == preset.level,
                         enabled = state.canUseTorch,
@@ -595,9 +604,83 @@ private fun BrightnessCard(
     }
 }
 
-/** 快捷亮度档位胶囊：48dp 触控高度、选中主色填充、按压回弹与触感。 */
+/** 定时关闭卡片：关闭 / 5 / 15 / 30 分钟胶囊，运行中显示 mm:ss 倒计时。 */
 @Composable
-private fun BrightnessPresetChip(
+private fun TimerCard(
+    state: FlashlightUiState,
+    onTimerChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = FlashlightDesign.palette
+    val colors = MaterialTheme.colorScheme
+    val haptics = rememberFlashlightHaptics()
+    val selectedTimer = if (state.hasActiveTimer) {
+        AutoOffTimer.entries.firstOrNull {
+            it.minutes > 0 && it.totalSeconds == state.timerTotalSeconds
+        } ?: AutoOffTimer.OFF
+    } else {
+        AutoOffTimer.OFF
+    }
+    FlashlightCard(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TimerGlyph(modifier = Modifier.size(20.dp), tint = colors.onSurface)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = stringResource(R.string.timer_title),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+            )
+            if (state.hasActiveTimer) {
+                Text(
+                    text = stringResource(
+                        R.string.timer_remaining,
+                        state.timerRemainingSeconds / 60,
+                        state.timerRemainingSeconds % 60,
+                    ),
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    color = colors.primary,
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.timer_idle),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.mutedText,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AutoOffTimer.entries.forEach { timer ->
+                ChoiceChip(
+                    label = stringResource(timer.labelRes()),
+                    selected = selectedTimer == timer,
+                    enabled = state.canUseTorch && (timer == AutoOffTimer.OFF || state.isOn),
+                    onClick = {
+                        haptics.tick()
+                        onTimerChange(timer.minutes)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(
+                if (state.isOn) R.string.timer_desc else R.string.timer_desc_off,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.mutedText,
+        )
+    }
+}
+
+/** 快捷档位胶囊：48dp 触控高度、选中主色填充、按压回弹与触感。 */
+@Composable
+private fun ChoiceChip(
     label: String,
     selected: Boolean,
     enabled: Boolean,

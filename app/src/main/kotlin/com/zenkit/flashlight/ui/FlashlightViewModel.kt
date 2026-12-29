@@ -111,7 +111,7 @@ class FlashlightViewModel(
     private fun turnOffSteady() {
         if (controller.turnOff()) {
             sosStepIndex = 0
-            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
+            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1).withTimerCleared() }
             persistTorchState()
         } else {
             // 无法确认熄灭时保持开启态，让界面与硬件一致。
@@ -122,7 +122,7 @@ class FlashlightViewModel(
     private fun stopSos() {
         val ok = controller.turnOff()
         sosStepIndex = 0
-        _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
+        _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1).withTimerCleared() }
         persistTorchState()
         if (!ok) showMessage(FlashlightMessage.TURN_OFF_FAILED)
     }
@@ -167,7 +167,9 @@ class FlashlightViewModel(
         }
         if (!success) {
             sosStepIndex = 0
-            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
+            _uiState.update {
+                it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1).withTimerCleared()
+            }
             persistTorchState()
             showMessage(
                 if (step.lit) FlashlightMessage.TURN_ON_FAILED else FlashlightMessage.TURN_OFF_FAILED,
@@ -198,6 +200,54 @@ class FlashlightViewModel(
         persistTorchState()
     }
 
+    /**
+     * 设置定时关闭时长（分钟）；传 0 取消定时。关闭状态或不可用时忽略开启请求。
+     * 重复选择同一档位不会重置正在进行的倒计时。
+     */
+    fun setAutoOffTimer(minutes: Int) {
+        val state = _uiState.value
+        if (minutes <= 0) {
+            if (state.timerTotalSeconds != 0 || state.timerRemainingSeconds != 0) {
+                _uiState.update { it.withTimerCleared() }
+            }
+            return
+        }
+        if (!state.canUseTorch || !state.isOn) return
+        val totalSeconds = minutes.coerceAtMost(MAX_TIMER_MINUTES) * 60
+        if (state.timerTotalSeconds == totalSeconds) return
+        _uiState.update { it.copy(timerTotalSeconds = totalSeconds, timerRemainingSeconds = totalSeconds) }
+    }
+
+    /** 定时关闭倒计时推进 1 秒；归零时自动关闭常亮或 SOS。 */
+    fun tickTimer() {
+        val state = _uiState.value
+        if (!state.isOn || state.timerRemainingSeconds <= 0) {
+            if (state.timerTotalSeconds != 0 || state.timerRemainingSeconds != 0) {
+                _uiState.update { it.withTimerCleared() }
+            }
+            return
+        }
+        val remaining = state.timerRemainingSeconds - 1
+        if (remaining > 0) {
+            _uiState.update { it.copy(timerRemainingSeconds = remaining) }
+            return
+        }
+        // 到点自动关闭当前照明；即使关闭失败也清空定时，避免每秒重复触发。
+        if (state.isSos) stopSos() else turnOffSteady()
+        _uiState.update { it.withTimerCleared() }
+    }
+
+    /** 通知栏“关闭”动作：停止 SOS 或关闭常亮，并清理定时。 */
+    fun stopActiveLight() {
+        val state = _uiState.value
+        if (!state.hasFlash) return
+        when {
+            state.isSos -> stopSos()
+            state.isOn -> turnOffSteady()
+            else -> _uiState.update { it.withTimerCleared() }
+        }
+    }
+
     fun setThemeMode(mode: ThemeMode) {
         if (_uiState.value.settings.themeMode == mode) return
         updateSettings { it.copy(themeMode = mode) }
@@ -220,13 +270,12 @@ class FlashlightViewModel(
 
     /**
      * Activity 进入后台（且非配置变更）时调用：
-     * SOS 由界面动画驱动，退后台必然停止；常亮仅在开启“离开应用时自动关闭”时熄灭。
+     * SOS 由前台服务继续驱动；只有开启“离开应用时自动关闭”时才会熄灭常亮或停止 SOS。
      */
     fun onAppBackgrounded() {
         val state = _uiState.value
-        when {
-            state.isSos -> stopSos()
-            state.isOn && state.settings.autoOffOnExit -> turnOffSteady()
+        if (state.isOn && state.settings.autoOffOnExit) {
+            if (state.isSos) stopSos() else turnOffSteady()
         }
     }
 
@@ -254,7 +303,9 @@ class FlashlightViewModel(
                     }
                 } else {
                     if (state.isOn) {
-                        _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
+                        _uiState.update {
+                            it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1).withTimerCleared()
+                        }
                         persistTorchState()
                     } else if (!state.torchAvailable) {
                         // 熄灭回调也意味着先前的“不可用”已解除。
@@ -276,7 +327,7 @@ class FlashlightViewModel(
                         torchAvailable = false,
                         message = FlashlightMessage.TORCH_UNAVAILABLE,
                         messageId = it.messageId + 1,
-                    )
+                    ).withTimerCleared()
                 }
                 if (wasActive) persistTorchState()
             }
@@ -304,9 +355,19 @@ class FlashlightViewModel(
     }
 
     companion object {
+        /** 定时关闭允许的最大分钟数，与界面档位保持一致。 */
+        const val MAX_TIMER_MINUTES = 30
+
         fun factory(controller: TorchController, store: FlashlightStore): ViewModelProvider.Factory =
             viewModelFactory {
                 initializer { FlashlightViewModel(controller, store) }
             }
     }
 }
+
+private fun FlashlightUiState.withTimerCleared(): FlashlightUiState =
+    if (timerTotalSeconds == 0 && timerRemainingSeconds == 0) {
+        this
+    } else {
+        copy(timerTotalSeconds = 0, timerRemainingSeconds = 0)
+    }
