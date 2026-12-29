@@ -135,8 +135,7 @@ fun SegmentedControl(
             .fillMaxWidth()
             .height(48.dp)
             .clip(FlashlightSmallShape)
-            .background(palette.innerTile)
-            .padding(4.dp),
+            .background(palette.innerTile),
     ) {
         val segmentWidth = maxWidth / count
         val indicatorOffset by animateDpAsState(
@@ -149,6 +148,8 @@ fun SegmentedControl(
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
                 .fillMaxHeight()
+                // 选中块保留 4dp 内缩视觉，外层分段仍占满 48dp 触控高度。
+                .padding(4.dp)
                 .clip(FlashlightSmallShape)
                 .background(colors.primary),
         )
