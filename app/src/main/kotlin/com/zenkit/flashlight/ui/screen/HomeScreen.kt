@@ -288,7 +288,7 @@ private fun StageHeader(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .size(44.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .background(contentColor.copy(alpha = 0.08f))
                 .semantics { contentDescription = settingsDescription }
@@ -457,21 +457,27 @@ private fun StagePillButton(
     )
     Box(
         modifier = modifier
-            .height(38.dp)
+            // 外层保留 48dp 触控热区，内层仍是 38dp 高的紧凑胶囊视觉。
+            .height(48.dp)
             .clip(FlashlightPillShape)
             .pressBounce(interaction, pressedScale = 0.94f, enabled = enabled)
-            .background(container)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(),
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
-            )
-            .padding(horizontal = 14.dp),
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .height(38.dp)
+                .clip(FlashlightPillShape)
+                .background(container)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (leadingIcon != null) {
                 leadingIcon(content)
                 Spacer(Modifier.width(6.dp))
