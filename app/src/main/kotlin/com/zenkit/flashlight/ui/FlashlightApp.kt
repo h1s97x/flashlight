@@ -30,6 +30,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -88,18 +89,37 @@ private fun FlashlightContent(
     val context = LocalContext.current
     val view = LocalView.current
 
-    // 状态栏 / 导航栏图标随主题切换；手电筒或 SOS 运行期间保持屏幕常亮，避免息屏直接掐断 SOS。
+    // 主界面始终是暗色舞台卡片，状态栏 / 导航栏使用浅色图标；设置页随主题切换。
+    // 手电筒或 SOS 运行期间保持屏幕常亮，避免息屏直接掐断 SOS。
     val keepScreenOn = state.isOn || state.isSos
+    val lightSystemBars = screen != FlashlightScreen.MAIN && !darkTheme
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = !darkTheme
-            isAppearanceLightNavigationBars = !darkTheme
+            isAppearanceLightStatusBars = lightSystemBars
+            isAppearanceLightNavigationBars = lightSystemBars
         }
         if (keepScreenOn) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    // 屏幕补光降级模式：手电筒开启时把当前窗口亮度拉到最高（不申请 WRITE_SETTINGS），
+    // 关闭或离开时恢复系统默认亮度。
+    val fillActive = state.usesScreenFill && state.isOn
+    DisposableEffect(view, fillActive) {
+        val window = (view.context as? Activity)?.window
+        if (window == null || !fillActive) {
+            onDispose { }
+        } else {
+            window.attributes = window.attributes.apply { screenBrightness = 1f }
+            onDispose {
+                window.attributes = window.attributes.apply {
+                    screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
+            }
         }
     }
 
@@ -165,7 +185,9 @@ private fun FlashlightContent(
                     state = state,
                     onPowerClick = viewModel::onPowerClick,
                     onSosEnabledChange = viewModel::setSosEnabled,
-                    onBrightnessChange = viewModel::setBrightness,
+                    onBrightnessChange = viewModel::setBrightnessPercent,
+                    onBrightnessMax = viewModel::setBrightnessMax,
+                    onBrightnessReset = viewModel::resetBrightnessToDefault,
                     onTimerChange = viewModel::setAutoOffTimer,
                     onOpenSettings = { screen = FlashlightScreen.SETTINGS },
                 )

@@ -24,6 +24,21 @@
     <string name="state_sub_on_brightness">亮度 %1$d / %2$d 档 · 再次轻触可关闭</string>
     <string name="state_sub_sos">%1$s节奏 · 再次轻触主按钮可停止</string>
 
+    <!-- 主界面（ColorOS 风格手电筒卡片） -->
+    <string name="stage_state_on">手电筒开</string>
+    <string name="stage_state_off">手电筒关</string>
+    <string name="stage_state_no_flash">手电筒</string>
+    <string name="stage_sos_active">SOS 求救中</string>
+    <string name="stage_timer_button">定时关闭</string>
+    <string name="stage_timer_remaining">定时 %1$02d:%2$02d</string>
+    <string name="stage_brightness_value">亮度 %1$d%%</string>
+    <string name="stage_fill_value">屏幕补光 %1$d%%</string>
+    <string name="stage_screen_fill_notice">当前机型不支持闪光灯调光，已切换屏幕补光</string>
+    <string name="stage_arc_slider">亮度调节滑杆</string>
+    <string name="stage_arc_slider_desc">当前亮度 %1$d%%，上下拖动调节，松手吸附档位</string>
+    <string name="stage_hint">拖动弧线或按音量键调节亮度 · 双击回默认 · 长按最亮</string>
+    <string name="stage_sos_hint">SOS 熄灭间隔中调节，会在下一次点亮时生效</string>
+
     <!-- SOS 卡片 -->
     <string name="sos_title">SOS 求救</string>
     <string name="sos_desc">按国际摩尔斯码 ··· --- ··· 循环闪烁</string>
