@@ -142,4 +142,30 @@ class FlashlightStateCodecTest {
             assertEquals(0L, state.timerEndsAtMillis, "raw=$raw")
         }
     }
+
+    @Test
+    fun `encoding normalizes out of range brightness timer and fill values`() {
+        val encoded = FlashlightStateCodec.encodeTorchState(
+            SavedTorchState(
+                active = false,
+                sos = true,
+                brightnessLevel = 9_999,
+                timerTotalSeconds = 300,
+                timerEndsAtMillis = 123L,
+                screenFillPercent = 150,
+            ),
+        )
+        assertEquals("1|0|1|1000", encoded)
+        assertEquals(
+            SavedTorchState(active = false, sos = false, brightnessLevel = 1_000),
+            FlashlightStateCodec.decodeTorchState(encoded),
+        )
+
+        // 补光百分比越界会被钳制；0 与默认 100 不同，需要写入第 7 字段保留。
+        val clampedLow = FlashlightStateCodec.encodeTorchState(
+            SavedTorchState(active = true, brightnessLevel = 2, screenFillPercent = -10),
+        )
+        assertEquals("1|1|0|2|0|0|0", clampedLow)
+        assertEquals(0, FlashlightStateCodec.decodeTorchState(clampedLow).screenFillPercent)
+    }
 }
