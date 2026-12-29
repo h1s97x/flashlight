@@ -6,9 +6,27 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- v2 frontend foundation: `FlashlightMotion` motion tokens (durations, easings, press / bounce springs, stagger steps) and `FlashlightInteractions` (press-bounce modifier, lightweight haptics, staggered entrance modifier).
+- Extended `FlashlightPalette` with background glow, soft accent, scrim and explicit Material 3 surface roles for both light and dark themes.
+- Home screen SOS rhythm indicator: `FlashlightUiState.sosStep` tracks the current step (0..17) and expands a 9-symbol Morse progress row while SOS is running.
+- Quick brightness presets: pure Kotlin `BrightnessPresets` derives low / medium / high levels from the hardware maximum, shown as pill chips with 48dp touch targets, plus 3 unit tests.
+- `FlashEmptyState` card for devices without a flashlight; the torch-unavailable notice now expands / collapses with animation.
+- Dedicated light and night window background resources for a dark-mode-correct cold start.
+- ZenKit icon pack v2.1 `flashlight` adaptive icon (legacy mipmap bitmaps at all densities plus 432px background / foreground), replacing the placeholder vector drawables.
+
 ### Changed
 
 - Unified project license to Apache-2.0 (Copyright 2026 H1S97X).
+- Visual refresh: 26dp card / 30dp large / 16dp small radii, power button press-to-0.92 spring with lit halo and two expanding rings, spring-sliding segmented control indicator, fully tappable toggle rows, 48dp touch targets and tabular numerals.
+- Motion refresh: staggered section entrance on home and settings, animated state title / subtitle / brightness value transitions, slide + fade navigation between home and settings, layered background glow that breathes with torch and SOS state.
+- Dark-mode adaptation: deeper glow / accent / scrim palette and layered surfaces so no default Material colors leak into controls.
+- Updated README features / limitations and TODO upgrade notes.
+
+### Fixed
+
+- Keep the screen on (`FLAG_KEEP_SCREEN_ON`) while the torch or SOS is active, so screen timeout no longer interrupts SOS blinking mid-cycle.
 
 ## [0.1.0] - 2026-12-28
 
