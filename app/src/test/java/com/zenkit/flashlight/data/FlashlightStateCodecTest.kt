@@ -75,4 +75,34 @@ class FlashlightStateCodecTest {
             assertEquals(SavedTorchState(), FlashlightStateCodec.decodeTorchState(raw), "raw=$raw")
         }
     }
+
+    @Test
+    fun `torch state round trip keeps optional timer deadline`() {
+        val timed = SavedTorchState(
+            active = true,
+            sos = false,
+            brightnessLevel = 3,
+            timerTotalSeconds = 300,
+            timerEndsAtMillis = 123_456_789L,
+        )
+        val encoded = FlashlightStateCodec.encodeTorchState(timed)
+        assertEquals("1|1|0|3|300|123456789", encoded)
+        assertEquals(timed, FlashlightStateCodec.decodeTorchState(encoded))
+
+        // 未启用定时的旧 4 字段格式保持兼容。
+        assertEquals(0, FlashlightStateCodec.decodeTorchState("1|1|0|3").timerTotalSeconds)
+        assertEquals(0L, FlashlightStateCodec.decodeTorchState("1|1|0|3").timerEndsAtMillis)
+        // 熄灭状态、越界或损坏的定时字段一律忽略，不影响照明状态恢复。
+        val ignored = listOf(
+            "1|0|0|3|300|123456789",
+            "1|1|0|3|9999|123456789",
+            "1|1|0|3|300|-1",
+            "1|1|0|3|abc|123456789",
+        )
+        ignored.forEach { raw ->
+            val state = FlashlightStateCodec.decodeTorchState(raw)
+            assertEquals(0, state.timerTotalSeconds, "raw=$raw")
+            assertEquals(0L, state.timerEndsAtMillis, "raw=$raw")
+        }
+    }
 }

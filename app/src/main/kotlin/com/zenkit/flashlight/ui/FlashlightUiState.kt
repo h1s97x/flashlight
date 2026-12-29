@@ -30,6 +30,8 @@ data class FlashlightUiState(
     val timerTotalSeconds: Int = 0,
     /** 定时关闭剩余秒数；到 0 时自动关闭当前照明。 */
     val timerRemainingSeconds: Int = 0,
+    /** 定时关闭截止时刻（毫秒时间戳），用于进程重启后恢复剩余时长；未启用时为 0。 */
+    val timerEndsAtMillis: Long = 0L,
     val message: FlashlightMessage? = null,
     /** 每次新提示自增，Compose 以此作为 LaunchedEffect key，重复同类提示也能再次展示。 */
     val messageId: Long = 0L,

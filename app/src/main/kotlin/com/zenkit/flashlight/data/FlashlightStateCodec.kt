@@ -13,6 +13,7 @@ object FlashlightStateCodec {
     private const val FIELD_SEP = "|"
     private const val VERSION = "1"
     private const val MAX_SAVED_BRIGHTNESS = 1_000
+    private const val MAX_TIMER_SECONDS = 30 * 60
 
     fun encodeSettings(settings: FlashlightSettings): String = listOf(
         VERSION,
@@ -38,12 +39,20 @@ object FlashlightStateCodec {
         }.getOrDefault(FlashlightSettings())
     }
 
-    fun encodeTorchState(state: SavedTorchState): String = listOf(
-        VERSION,
-        if (state.active) "1" else "0",
-        if (state.sos) "1" else "0",
-        state.brightnessLevel.coerceIn(1, MAX_SAVED_BRIGHTNESS).toString(),
-    ).joinToString(FIELD_SEP)
+    fun encodeTorchState(state: SavedTorchState): String {
+        val fields = mutableListOf(
+            VERSION,
+            if (state.active) "1" else "0",
+            if (state.sos) "1" else "0",
+            state.brightnessLevel.coerceIn(1, MAX_SAVED_BRIGHTNESS).toString(),
+        )
+        // 定时字段可选：未启用时保持旧的 4 字段格式，方便旧版本读取。
+        if (state.active && state.timerTotalSeconds in 1..MAX_TIMER_SECONDS && state.timerEndsAtMillis > 0L) {
+            fields += state.timerTotalSeconds.toString()
+            fields += state.timerEndsAtMillis.toString()
+        }
+        return fields.joinToString(FIELD_SEP)
+    }
 
     fun decodeTorchState(raw: String?): SavedTorchState {
         if (raw.isNullOrBlank()) return SavedTorchState()
@@ -61,11 +70,23 @@ object FlashlightStateCodec {
                 else -> return SavedTorchState()
             }
             val level = fields[3].toIntOrNull()?.takeIf { it >= 1 } ?: return SavedTorchState()
+            var timerTotal = 0
+            var timerEndsAt = 0L
+            if (active && fields.size >= 6) {
+                val total = fields[4].toIntOrNull()
+                val endsAt = fields[5].toLongOrNull()
+                if (total != null && endsAt != null && total in 1..MAX_TIMER_SECONDS && endsAt > 0L) {
+                    timerTotal = total
+                    timerEndsAt = endsAt
+                }
+            }
             SavedTorchState(
                 active = active,
                 // SOS 必须依附于照明态，非法组合直接归零。
                 sos = active && sos,
                 brightnessLevel = level.coerceAtMost(MAX_SAVED_BRIGHTNESS),
+                timerTotalSeconds = timerTotal,
+                timerEndsAtMillis = timerEndsAt,
             )
         }.getOrDefault(SavedTorchState())
     }

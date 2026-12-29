@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.update
 class FlashlightViewModel(
     private val controller: TorchController,
     private val store: FlashlightStore,
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
     private val capabilities = controller.capabilities
     private var sosStepIndex = 0
@@ -47,11 +48,22 @@ class FlashlightViewModel(
         val supports = capabilities.hasFlash && capabilities.supportsBrightness
         val maxLevel = if (supports) capabilities.maxBrightnessLevel.coerceAtLeast(1) else 1
         val initialLevel = if (supports) saved.brightnessLevel.coerceIn(1, maxLevel) else 1
+        val now = clock()
+        val savedTotal = saved.timerTotalSeconds.coerceIn(1, MAX_TIMER_MINUTES * 60)
+        val restoredTimer = saved.active && saved.timerEndsAtMillis > now
+        val remaining = if (restoredTimer) {
+            ((saved.timerEndsAtMillis - now + 999L) / 1000L).toInt().coerceIn(1, savedTotal)
+        } else {
+            0
+        }
         return FlashlightUiState(
             capabilities = capabilities,
             settings = store.loadSettings(),
             torchAvailable = capabilities.hasFlash,
             brightnessLevel = initialLevel,
+            timerTotalSeconds = if (remaining > 0) savedTotal else 0,
+            timerRemainingSeconds = remaining,
+            timerEndsAtMillis = if (remaining > 0) saved.timerEndsAtMillis else 0L,
         )
     }
 
@@ -67,7 +79,9 @@ class FlashlightViewModel(
         if (controller.turnOn(level)) {
             _uiState.update { it.copy(isOn = true, isSos = false, isLit = true, sosStep = -1, torchAvailable = true) }
         } else {
-            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
+            _uiState.update {
+                it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1).withTimerCleared()
+            }
             showMessage(FlashlightMessage.TURN_ON_FAILED)
         }
         persistTorchState()
@@ -209,13 +223,22 @@ class FlashlightViewModel(
         if (minutes <= 0) {
             if (state.timerTotalSeconds != 0 || state.timerRemainingSeconds != 0) {
                 _uiState.update { it.withTimerCleared() }
+                persistTorchState()
             }
             return
         }
         if (!state.canUseTorch || !state.isOn) return
         val totalSeconds = minutes.coerceAtMost(MAX_TIMER_MINUTES) * 60
         if (state.timerTotalSeconds == totalSeconds) return
-        _uiState.update { it.copy(timerTotalSeconds = totalSeconds, timerRemainingSeconds = totalSeconds) }
+        val endsAt = clock() + totalSeconds * 1000L
+        _uiState.update {
+            it.copy(
+                timerTotalSeconds = totalSeconds,
+                timerRemainingSeconds = totalSeconds,
+                timerEndsAtMillis = endsAt,
+            )
+        }
+        persistTorchState()
     }
 
     /** 定时关闭倒计时推进 1 秒；归零时自动关闭常亮或 SOS。 */
@@ -235,6 +258,7 @@ class FlashlightViewModel(
         // 到点自动关闭当前照明；即使关闭失败也清空定时，避免每秒重复触发。
         if (state.isSos) stopSos() else turnOffSteady()
         _uiState.update { it.withTimerCleared() }
+        persistTorchState()
     }
 
     /** 通知栏“关闭”动作：停止 SOS 或关闭常亮，并清理定时。 */
@@ -244,7 +268,12 @@ class FlashlightViewModel(
         when {
             state.isSos -> stopSos()
             state.isOn -> turnOffSteady()
-            else -> _uiState.update { it.withTimerCleared() }
+            else -> {
+                if (state.timerTotalSeconds != 0 || state.timerRemainingSeconds != 0) {
+                    _uiState.update { it.withTimerCleared() }
+                    persistTorchState()
+                }
+            }
         }
     }
 
@@ -336,11 +365,14 @@ class FlashlightViewModel(
 
     private fun persistTorchState() {
         val state = _uiState.value
+        val timerActive = state.isOn && state.timerTotalSeconds > 0 && state.timerEndsAtMillis > 0L
         store.saveTorchState(
             SavedTorchState(
                 active = state.isOn,
                 sos = state.isSos,
                 brightnessLevel = state.brightnessLevel,
+                timerTotalSeconds = if (timerActive) state.timerTotalSeconds else 0,
+                timerEndsAtMillis = if (timerActive) state.timerEndsAtMillis else 0L,
             ),
         )
     }
@@ -366,8 +398,8 @@ class FlashlightViewModel(
 }
 
 private fun FlashlightUiState.withTimerCleared(): FlashlightUiState =
-    if (timerTotalSeconds == 0 && timerRemainingSeconds == 0) {
+    if (timerTotalSeconds == 0 && timerRemainingSeconds == 0 && timerEndsAtMillis == 0L) {
         this
     } else {
-        copy(timerTotalSeconds = 0, timerRemainingSeconds = 0)
+        copy(timerTotalSeconds = 0, timerRemainingSeconds = 0, timerEndsAtMillis = 0L)
     }

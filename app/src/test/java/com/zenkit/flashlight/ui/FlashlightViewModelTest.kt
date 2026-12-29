@@ -919,4 +919,46 @@ class FlashlightViewModelTest {
         assertEquals(0, viewModel.uiState.value.timerRemainingSeconds)
         assertFalse(controller.hardwareOn)
     }
+
+    @Test
+    fun `auto off timer restores remaining time from persisted deadline`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        var now = 1_000_000L
+        val viewModel = FlashlightViewModel(controller, store) { now }
+
+        viewModel.onPowerClick()
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        assertEquals(300, viewModel.uiState.value.timerTotalSeconds)
+        assertEquals(300, viewModel.uiState.value.timerRemainingSeconds)
+        assertEquals(now + 300_000L, store.torchState.timerEndsAtMillis)
+
+        repeat(5) { viewModel.tickTimer() }
+        now += 5_000L
+
+        // 模拟进程重启：按截止时间换算出剩余 295 秒并恢复倒计时。
+        val restoredController = FakeTorchController(capabilities())
+        val restored = FlashlightViewModel(restoredController, store) { now }
+        assertEquals(300, restored.uiState.value.timerTotalSeconds)
+        assertEquals(295, restored.uiState.value.timerRemainingSeconds)
+        assertTrue(restored.uiState.value.hasActiveTimer)
+        assertTrue(restoredController.hardwareOn)
+
+        // 取消定时后持久化字段同步清空。
+        restored.setAutoOffTimer(AutoOffTimer.OFF.minutes)
+        assertEquals(0, store.torchState.timerTotalSeconds)
+        assertEquals(0L, store.torchState.timerEndsAtMillis)
+
+        // 进程在定时结束后重启：不再恢复定时，照明保持。
+        restored.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        now += 300_000L
+        val expiredController = FakeTorchController(capabilities())
+        val expired = FlashlightViewModel(expiredController, store) { now }
+        assertEquals(0, expired.uiState.value.timerTotalSeconds)
+        assertEquals(0, expired.uiState.value.timerRemainingSeconds)
+        assertFalse(expired.uiState.value.hasActiveTimer)
+        assertTrue(expired.uiState.value.isOn)
+        assertEquals(0, store.torchState.timerTotalSeconds)
+        assertEquals(0L, store.torchState.timerEndsAtMillis)
+    }
 }
