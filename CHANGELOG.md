@@ -24,7 +24,7 @@ The format is based on Keep a Changelog.
 - ColorOS-style main stage: centered state title (`手电筒开` / `手电筒关`), blurred dark scene background, nearly full-screen deep-gray rounded card, bottom-centered glowing flashlight icon as power switch, SOS / timer pills and `mm:ss` timer countdown with dropdown presets.
 - Custom Canvas arc brightness slider: follows the finger in real time, snaps to hardware levels (or 5% steps in screen-fill fallback) on release, tick dots as scale hint, spring / haptic feedback, beam and halo that expand with brightness, chromatic dispersion edges at high brightness, long-press for max and double-tap for default.
 - Percent-based brightness control (`BrightnessScale`, `BrightnessArc`): maps the 0–100 slider to Android 13+ multi-level torch strength and adds the screen-fill fallback for single-level / pre-Android 13 devices (`screenBrightness = 1f`, warm-white / white fill stage and explicit notice; no `WRITE_SETTINGS`), plus volume-key ±5% fine adjustment in the activity.
-- Persist brightness percent / screen-fill percent in torch snapshots; add pure unit tests for brightness mapping / clamping / snapping, arc angle and touch-point conversion, geometry monotonicity, fallback persistence / restore, volume-key hardware stepping and timer suspend / expired-restart paths (58 JVM tests total).
+- Persist brightness percent / screen-fill percent in torch snapshots; add pure unit tests for brightness mapping / clamping / snapping, arc angle and touch-point conversion, geometry monotonicity, fallback persistence / restore, volume-key hardware stepping, timer suspend / expired-restart paths, notification stop-failure persistence, expired SOS restart and codec write normalization (61 JVM tests total).
 
 ### Changed
 
@@ -48,6 +48,8 @@ The format is based on Keep a Changelog.
 - Auto-off timer catches up from the persisted deadline after the main thread is suspended / the device sleeps, and never grows when the wall clock moves backwards; a timer that expired while the app process was dead is now respected on restart (torch stays off and the stale snapshot is cleared instead of turning back on).
 - Stopping SOS now keeps the SOS state and reports a failure when the torch cannot be turned off, matching steady-light behavior instead of showing "off" while the LED may still be lit.
 - The timer pill is disabled when the torch is off and no timer is active, and the arc brightness slider exposes an accessibility `setProgress` action that reuses snap and commit behavior.
+- The notification "stop" action now keeps the foreground session and notification alive when extinguishing fails (while SOS or the timer is still active), instead of stopping the service and leaving SOS blinking or the countdown without a driver; the user can retry from the notification.
+- Home stage SOS / timer pills and the header settings button now expose full 48dp touch targets while keeping the compact 38dp pill visuals.
 
 ## [0.0.1] - 2026-12-29
 
