@@ -44,6 +44,10 @@ The format is based on Keep a Changelog.
 ### Fixed
 
 - Keep the screen on (`FLAG_KEEP_SCREEN_ON`) while the torch or SOS is active, so screen timeout no longer interrupts SOS blinking mid-cycle.
+- Volume keys now always move at least one hardware brightness level when multi-level dimming is supported, so repeated presses no longer appear stuck on devices where a 5% step maps back to the same level; zero deltas are ignored.
+- Auto-off timer catches up from the persisted deadline after the main thread is suspended / the device sleeps, and never grows when the wall clock moves backwards; a timer that expired while the app process was dead is now respected on restart (torch stays off and the stale snapshot is cleared instead of turning back on).
+- Stopping SOS now keeps the SOS state and reports a failure when the torch cannot be turned off, matching steady-light behavior instead of showing "off" while the LED may still be lit.
+- The timer pill is disabled when the torch is off and no timer is active, and the arc brightness slider exposes an accessibility `setProgress` action that reuses snap and commit behavior.
 
 ## [0.0.1] - 2026-12-29
 
