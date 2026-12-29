@@ -47,9 +47,21 @@ object FlashlightStateCodec {
             state.brightnessLevel.coerceIn(1, MAX_SAVED_BRIGHTNESS).toString(),
         )
         // 定时字段可选：未启用时保持旧的 4 字段格式，方便旧版本读取。
-        if (state.active && state.timerTotalSeconds in 1..MAX_TIMER_SECONDS && state.timerEndsAtMillis > 0L) {
+        val hasTimer = state.active &&
+            state.timerTotalSeconds in 1..MAX_TIMER_SECONDS &&
+            state.timerEndsAtMillis > 0L
+        if (hasTimer) {
             fields += state.timerTotalSeconds.toString()
             fields += state.timerEndsAtMillis.toString()
+        }
+        // 屏幕补光百分比可选：仅在非默认值（100）时追加为第 7 字段，保持旧快照兼容。
+        val fillPercent = state.screenFillPercent.coerceIn(0, 100)
+        if (fillPercent != 100) {
+            if (!hasTimer) {
+                fields += "0"
+                fields += "0"
+            }
+            fields += fillPercent.toString()
         }
         return fields.joinToString(FIELD_SEP)
     }
@@ -72,12 +84,19 @@ object FlashlightStateCodec {
             val level = fields[3].toIntOrNull()?.takeIf { it >= 1 } ?: return SavedTorchState()
             var timerTotal = 0
             var timerEndsAt = 0L
+            var fillPercent = 100
             if (active && fields.size >= 6) {
                 val total = fields[4].toIntOrNull()
                 val endsAt = fields[5].toLongOrNull()
                 if (total != null && endsAt != null && total in 1..MAX_TIMER_SECONDS && endsAt > 0L) {
                     timerTotal = total
                     timerEndsAt = endsAt
+                }
+            }
+            if (fields.size >= 7) {
+                val parsedFill = fields[6].toIntOrNull()
+                if (parsedFill != null && parsedFill in 0..100) {
+                    fillPercent = parsedFill
                 }
             }
             SavedTorchState(
@@ -87,6 +106,7 @@ object FlashlightStateCodec {
                 brightnessLevel = level.coerceAtMost(MAX_SAVED_BRIGHTNESS),
                 timerTotalSeconds = timerTotal,
                 timerEndsAtMillis = timerEndsAt,
+                screenFillPercent = fillPercent,
             )
         }.getOrDefault(SavedTorchState())
     }

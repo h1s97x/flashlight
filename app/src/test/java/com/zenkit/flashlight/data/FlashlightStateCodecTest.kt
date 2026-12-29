@@ -77,6 +77,43 @@ class FlashlightStateCodecTest {
     }
 
     @Test
+    fun `torch state round trip keeps screen fill percent`() {
+        val fillOnly = SavedTorchState(active = false, brightnessLevel = 3, screenFillPercent = 80)
+        val fillEncoded = FlashlightStateCodec.encodeTorchState(fillOnly)
+        assertEquals("1|0|0|3|0|0|80", fillEncoded)
+        assertEquals(fillOnly, FlashlightStateCodec.decodeTorchState(fillEncoded))
+
+        val timedFill = SavedTorchState(
+            active = true,
+            sos = false,
+            brightnessLevel = 2,
+            timerTotalSeconds = 300,
+            timerEndsAtMillis = 123_456_789L,
+            screenFillPercent = 35,
+        )
+        val timedEncoded = FlashlightStateCodec.encodeTorchState(timedFill)
+        assertEquals("1|1|0|2|300|123456789|35", timedEncoded)
+        assertEquals(timedFill, FlashlightStateCodec.decodeTorchState(timedEncoded))
+
+        // 默认值 100 不写第 7 字段；旧快照缺字段时也回落到 100。
+        assertEquals(100, FlashlightStateCodec.decodeTorchState("1|1|0|3").screenFillPercent)
+        assertEquals(100, FlashlightStateCodec.decodeTorchState("1|1|0|3|300|123456789").screenFillPercent)
+        // 越界或损坏的补光百分比忽略并回落到默认 100。
+        listOf(
+            "1|0|0|3|0|0|150",
+            "1|0|0|3|0|0|-5",
+            "1|0|0|3|0|0|abc",
+        ).forEach { raw ->
+            val state = FlashlightStateCodec.decodeTorchState(raw)
+            assertEquals(100, state.screenFillPercent, "raw=$raw")
+            assertEquals(3, state.brightnessLevel, "raw=$raw")
+        }
+        // 关闭状态的带定时占位字段仍能读出补光百分比。
+        assertEquals(60, FlashlightStateCodec.decodeTorchState("1|0|0|2|300|123456789|60").screenFillPercent)
+        assertEquals(0, FlashlightStateCodec.decodeTorchState("1|0|0|2|300|123456789|60").timerTotalSeconds)
+    }
+
+    @Test
     fun `torch state round trip keeps optional timer deadline`() {
         val timed = SavedTorchState(
             active = true,
