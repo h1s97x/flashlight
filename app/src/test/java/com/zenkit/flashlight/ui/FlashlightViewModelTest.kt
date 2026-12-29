@@ -1240,4 +1240,69 @@ class FlashlightViewModelTest {
         assertFalse(controller.hardwareOn)
         assertFalse(store.torchState.active)
     }
+
+    @Test
+    fun `notification stop failure keeps steady torch timer and persistence`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val now = 1_000_000L
+        val viewModel = FlashlightViewModel(controller, store) { now }
+        viewModel.onPowerClick()
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+
+        // 通知栏关闭失败：保持点亮、倒计时与已持久化截止时间，供用户重试。
+        controller.turnOffResult = false
+        viewModel.stopActiveLight()
+        val failed = viewModel.uiState.value
+        assertTrue(failed.isOn)
+        assertTrue(failed.hasActiveTimer)
+        assertEquals(300, failed.timerRemainingSeconds)
+        assertEquals(FlashlightMessage.TURN_OFF_FAILED, failed.message)
+        assertTrue(controller.hardwareOn)
+        assertTrue(store.torchState.active)
+        assertEquals(now + 300_000L, store.torchState.timerEndsAtMillis)
+
+        // 再次关闭成功后才熄灭并清空定时。
+        controller.turnOffResult = true
+        viewModel.stopActiveLight()
+        val stopped = viewModel.uiState.value
+        assertFalse(stopped.isOn)
+        assertFalse(stopped.hasActiveTimer)
+        assertEquals(0, stopped.timerTotalSeconds)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
+        assertEquals(0, store.torchState.timerTotalSeconds)
+        assertEquals(0L, store.torchState.timerEndsAtMillis)
+    }
+
+    @Test
+    fun `expired timer sos snapshot stays off on restart and keeps display settings`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore(
+            torchState = SavedTorchState(
+                active = true,
+                sos = true,
+                brightnessLevel = 3,
+                timerTotalSeconds = 300,
+                timerEndsAtMillis = 900_000L,
+                screenFillPercent = 60,
+            ),
+        )
+        val viewModel = FlashlightViewModel(controller, store) { 1_000_000L }
+        val state = viewModel.uiState.value
+        assertFalse(state.isOn)
+        assertFalse(state.isSos)
+        assertFalse(state.isLit)
+        assertFalse(state.hasActiveTimer)
+        assertEquals(3, state.brightnessLevel)
+        assertEquals(60, state.screenFillPercent)
+        assertEquals(0L, viewModel.performNextSosStep())
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertFalse(store.torchState.active)
+        assertFalse(store.torchState.sos)
+        assertEquals(3, store.torchState.brightnessLevel)
+        assertEquals(60, store.torchState.screenFillPercent)
+        assertEquals(0, store.torchState.timerTotalSeconds)
+        assertEquals(0L, store.torchState.timerEndsAtMillis)
+    }
 }
