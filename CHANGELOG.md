@@ -19,6 +19,10 @@ The format is based on Keep a Changelog.
 - Foreground session service (`FlashlightSessionService`, `specialUse`) with a persistent notification that keeps SOS blinking and the auto-off timer running in the background / on the lock screen, with a notification stop action; app and service share one `FlashlightViewModel` in `AppContainer`.
 - Quick Settings tile (`FlashlightTileService`) showing on / off / SOS / unavailable state and toggling the torch on tap.
 - Launch screen resources (centered icon layer-list for API 26-30, Android 12+ `windowSplashScreenBackground` / `windowSplashScreenAnimatedIcon` themes for light and night) and an adaptive-icon `<monochrome>` layer.
+- ColorOS-style main stage: centered state title (`手电筒开` / `手电筒关`), blurred dark scene background, nearly full-screen deep-gray rounded card, bottom-centered glowing flashlight icon as power switch, SOS / timer pills and `mm:ss` timer countdown with dropdown presets.
+- Custom Canvas arc brightness slider: follows the finger in real time, snaps to hardware levels (or 5% steps in screen-fill fallback) on release, tick dots as scale hint, spring / haptic feedback, beam and halo that expand with brightness, chromatic dispersion edges at high brightness, long-press for max and double-tap for default.
+- Percent-based brightness control (`BrightnessScale`, `BrightnessArc`): maps the 0–100 slider to Android 13+ multi-level torch strength and adds the screen-fill fallback for single-level / pre-Android 13 devices (`screenBrightness = 1f`, warm-white / white fill stage and explicit notice; no `WRITE_SETTINGS`), plus volume-key ±5% fine adjustment in the activity.
+- Persist brightness percent / screen-fill percent in torch snapshots; add pure unit tests for brightness mapping / clamping / snapping, arc angle and touch-point conversion, geometry monotonicity, fallback persistence / restore and max / reset / volume adjustment paths (55 JVM tests total).
 
 ### Changed
 
@@ -33,6 +37,9 @@ The format is based on Keep a Changelog.
 - Motion refresh: staggered section entrance on home and settings, animated state title / subtitle / brightness value transitions, slide + fade navigation between home and settings, layered background glow that breathes with torch and SOS state.
 - Dark-mode adaptation: deeper glow / accent / scrim palette and layered surfaces so no default Material colors leak into controls.
 - Updated README features / limitations and TODO upgrade notes.
+- Main screen now uses the fixed dark ColorOS stage independent of theme (settings keeps light / dark theming); status / navigation bar icons stay light on the main screen.
+- Torch off continues to use the public `CameraManager.setTorchMode(id, false)` because Android SDK does not expose `CameraManager.turnOffTorch()`.
+- README / TODO document the new stage UI, arc slider gestures, screen-fill fallback, volume-key control and pending real-device verification items.
 
 ### Fixed
 
