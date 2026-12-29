@@ -239,11 +239,33 @@ class FlashlightViewModel(
         persistTorchState()
     }
 
-    /** 音量键微调亮度，按 [deltaPercent] 增减并钳制在 0..100。 */
+    /**
+     * 音量键微调亮度：多级调光下按当前百分比增减后至少前进一个硬件档位，
+     * 避免 5% 步进落在同一档位（例如 5 档硬件的 25% + 5% 仍映射到 2 档）导致按键“卡住”；
+     * 屏幕补光模式按百分比直接增减并钳制在 0..100。
+     */
     fun adjustBrightnessBy(deltaPercent: Int) {
         val state = _uiState.value
-        if (!state.hasFlash) return
-        setBrightnessPercent(state.brightnessPercent + deltaPercent)
+        if (!state.hasFlash || deltaPercent == 0) return
+        if (!state.supportsBrightness) {
+            setBrightnessPercent(state.brightnessPercent + deltaPercent)
+            return
+        }
+        val maxLevel = capabilities.maxBrightnessLevel.coerceAtLeast(1)
+        val targetLevel = BrightnessScale.hardwareLevelForPercent(
+            state.brightnessPercent + deltaPercent,
+            maxLevel,
+        )
+        val steppedLevel = if (targetLevel == state.brightnessLevel) {
+            if (deltaPercent > 0) {
+                (state.brightnessLevel + 1).coerceAtMost(maxLevel)
+            } else {
+                (state.brightnessLevel - 1).coerceAtLeast(1)
+            }
+        } else {
+            targetLevel
+        }
+        setBrightness(steppedLevel)
     }
 
     /** 长按滑杆：直接调到最亮。 */

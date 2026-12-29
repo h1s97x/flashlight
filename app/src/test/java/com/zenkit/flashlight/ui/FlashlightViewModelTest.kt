@@ -500,6 +500,62 @@ class FlashlightViewModelTest {
     }
 
     @Test
+    fun `volume keys advance one hardware level even when five percent stays in same level`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        )
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+
+        // 5 档硬件从最低档开始，每次 +5% 都应至少上升一档：25 / 50 / 75 / 100。
+        val upPercents = mutableListOf<Int>()
+        repeat(4) {
+            viewModel.adjustBrightnessBy(5)
+            upPercents += viewModel.uiState.value.brightnessPercent
+        }
+        assertEquals(listOf(25, 50, 75, 100), upPercents)
+        assertEquals(5, viewModel.uiState.value.brightnessLevel)
+
+        // 已在最亮时继续增大不改变状态，也不会越界。
+        val callsAtMax = controller.turnOnLevels.size
+        viewModel.adjustBrightnessBy(5)
+        assertEquals(5, viewModel.uiState.value.brightnessLevel)
+        assertEquals(callsAtMax, controller.turnOnLevels.size)
+
+        val downPercents = mutableListOf<Int>()
+        repeat(4) {
+            viewModel.adjustBrightnessBy(-5)
+            downPercents += viewModel.uiState.value.brightnessPercent
+        }
+        assertEquals(listOf(75, 50, 25, 0), downPercents)
+        viewModel.adjustBrightnessBy(-5)
+        assertEquals(0, viewModel.uiState.value.brightnessPercent)
+        assertEquals(1, viewModel.uiState.value.brightnessLevel)
+
+        // delta 为 0 时不产生任何变化。
+        viewModel.adjustBrightnessBy(0)
+        assertEquals(1, viewModel.uiState.value.brightnessLevel)
+
+        // 10 档硬件每个 5% 步进也都应跨越到相邻档位，而不是原地停留。
+        val tenLevel = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 10, defaultLevel = 5),
+        )
+        val tenLevelViewModel = FlashlightViewModel(tenLevel, FakeFlashlightStore())
+        tenLevelViewModel.onPowerClick()
+        var previousLevel = tenLevelViewModel.uiState.value.brightnessLevel
+        repeat(12) {
+            tenLevelViewModel.adjustBrightnessBy(5)
+            val level = tenLevelViewModel.uiState.value.brightnessLevel
+            assertTrue(level >= previousLevel, "亮度只能单调上升：$previousLevel -> $level")
+            if (previousLevel < 10) {
+                assertTrue(level > previousLevel, "未到最亮时每按一次都应换档：$previousLevel -> $level")
+            }
+            previousLevel = level
+        }
+        assertEquals(10, tenLevelViewModel.uiState.value.brightnessLevel)
+    }
+
+    @Test
     fun `sos runs full morse cycle and repeats until stopped`() {
         val controller = FakeTorchController(
             capabilities(supportsBrightness = true, maxLevel = 3),
