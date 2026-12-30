@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zenkit.flashlight.data.FlashlightStore
+import com.zenkit.flashlight.domain.BrightnessPresetKind
 import com.zenkit.flashlight.domain.BrightnessScale
 import com.zenkit.flashlight.domain.FlashlightSettings
 import com.zenkit.flashlight.domain.SavedTorchState
@@ -29,6 +30,7 @@ class FlashlightViewModel(
 ) : ViewModel() {
     private val capabilities = controller.capabilities
     private var sosStepIndex = 0
+    private var brightnessPreviewPending = false
     private val initialSavedState = store.loadTorchState()
     private val initialClockMillis = clock()
 
@@ -233,10 +235,14 @@ class FlashlightViewModel(
         }
         val maxLevel = capabilities.maxBrightnessLevel.coerceAtLeast(1)
         val clamped = level.coerceIn(1, maxLevel)
-        if (clamped == state.brightnessLevel) return
+        if (clamped == state.brightnessLevel) {
+            if (brightnessPreviewPending) persistTorchState()
+            return
+        }
         if (state.isLit && !controller.turnOn(clamped)) {
-            // 切换失败时保留旧档位，避免界面与硬件不一致。
+            // 切换失败时保留旧档位，避免界面与硬件不一致；若此前拖动已实时改档，则持久化实际档位。
             showMessage(FlashlightMessage.BRIGHTNESS_FAILED)
+            if (brightnessPreviewPending) persistTorchState()
             return
         }
         _uiState.update { it.copy(brightnessLevel = clamped) }
@@ -244,21 +250,68 @@ class FlashlightViewModel(
     }
 
     /**
+     * 拖动滑杆过程中的实时预览：硬件跟随手指实时调光，但不写持久化存储；
+     * 松手后由 [commitBrightnessPercent] 一次性提交。
+     */
+    fun previewBrightnessPercent(percent: Int) {
+        applyBrightnessPercent(percent, persist = false, reportFailure = false)
+    }
+
+    /** 松手提交当前亮度百分比并持久化；失败时保留实际档位并提示。 */
+    fun commitBrightnessPercent(percent: Int) {
+        applyBrightnessPercent(percent, persist = true, reportFailure = true)
+    }
+
+    /**
      * 按 0..100 百分比设置亮度：多级调光映射到硬件档位并实时生效；
      * 硬件只支持开关或系统低于 Android 13 时切换到屏幕补光降级模式，只记录补光百分比。
      */
     fun setBrightnessPercent(percent: Int) {
+        applyBrightnessPercent(percent, persist = true, reportFailure = true)
+    }
+
+    private fun applyBrightnessPercent(percent: Int, persist: Boolean, reportFailure: Boolean) {
         val state = _uiState.value
         if (!state.hasFlash) return
         val clamped = BrightnessScale.clampPercent(percent)
         if (state.supportsBrightness) {
             val maxLevel = capabilities.maxBrightnessLevel.coerceAtLeast(1)
-            setBrightness(BrightnessScale.hardwareLevelForPercent(clamped, maxLevel))
+            val targetLevel = BrightnessScale.hardwareLevelForPercent(clamped, maxLevel)
+            if (targetLevel == state.brightnessLevel) {
+                if (persist && brightnessPreviewPending) persistTorchState()
+                return
+            }
+            if (state.isLit && !controller.turnOn(targetLevel)) {
+                if (reportFailure) {
+                    showMessage(FlashlightMessage.BRIGHTNESS_FAILED)
+                    if (brightnessPreviewPending) persistTorchState()
+                }
+                return
+            }
+            _uiState.update { it.copy(brightnessLevel = targetLevel) }
+            if (persist) {
+                persistTorchState()
+            } else {
+                brightnessPreviewPending = true
+            }
             return
         }
-        if (clamped == state.screenFillPercent) return
+        if (clamped == state.screenFillPercent) {
+            if (persist && brightnessPreviewPending) persistTorchState()
+            return
+        }
         _uiState.update { it.copy(screenFillPercent = clamped) }
-        persistTorchState()
+        if (persist) {
+            persistTorchState()
+        } else {
+            brightnessPreviewPending = true
+        }
+    }
+
+    /** 快捷亮度档位：按当前设备能力换算百分比后直接提交并持久化。 */
+    fun selectBrightnessPreset(kind: BrightnessPresetKind) {
+        val target = _uiState.value.brightnessPresets.firstOrNull { it.kind == kind } ?: return
+        commitBrightnessPercent(target.percent)
     }
 
     /**
@@ -466,6 +519,7 @@ class FlashlightViewModel(
     }
 
     private fun persistTorchState() {
+        brightnessPreviewPending = false
         val state = _uiState.value
         val timerActive = state.isOn && state.timerTotalSeconds > 0 && state.timerEndsAtMillis > 0L
         store.saveTorchState(

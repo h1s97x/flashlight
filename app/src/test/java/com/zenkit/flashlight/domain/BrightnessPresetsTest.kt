@@ -51,4 +51,31 @@ class BrightnessPresetsTest {
             assertTrue(presets.zipWithNext().all { (a, b) -> a.level < b.level }, "max=$maxLevel strictly ascending")
         }
     }
+
+    @Test
+    fun `preset targets map hardware levels to percent and screen fill to fixed steps`() {
+        assertEquals(
+            listOf(
+                BrightnessPresetTarget(BrightnessPresetKind.LOW, 0),
+                BrightnessPresetTarget(BrightnessPresetKind.MEDIUM, 50),
+                BrightnessPresetTarget(BrightnessPresetKind.HIGH, 100),
+            ),
+            BrightnessPresets.targetsFor(supportsBrightness = true, maxLevel = 5),
+        )
+        assertEquals(
+            listOf(
+                BrightnessPresetTarget(BrightnessPresetKind.LOW, 0),
+                BrightnessPresetTarget(BrightnessPresetKind.HIGH, 100),
+            ),
+            BrightnessPresets.targetsFor(supportsBrightness = true, maxLevel = 2),
+        )
+        assertEquals(
+            listOf(
+                BrightnessPresetTarget(BrightnessPresetKind.LOW, 25),
+                BrightnessPresetTarget(BrightnessPresetKind.MEDIUM, 50),
+                BrightnessPresetTarget(BrightnessPresetKind.HIGH, 100),
+            ),
+            BrightnessPresets.targetsFor(supportsBrightness = false, maxLevel = 5),
+        )
+    }
 }

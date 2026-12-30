@@ -13,6 +13,12 @@ data class BrightnessPreset(
     val level: Int,
 )
 
+/** 快捷档位对应的目标亮度百分比，界面与 ViewModel 统一按百分比提交。 */
+data class BrightnessPresetTarget(
+    val kind: BrightnessPresetKind,
+    val percent: Int,
+)
+
 /**
  * 根据硬件的最大亮度档位推导常用快捷档位：
  * - 仅 1 档：只有「高」（即默认亮度）；
@@ -38,4 +44,24 @@ object BrightnessPresets {
             }
         }
     }
+
+    /** 屏幕补光降级模式的快捷档位：低 25% / 中 50% / 高 100%。 */
+    fun screenFillTargets(): List<BrightnessPresetTarget> = listOf(
+        BrightnessPresetTarget(BrightnessPresetKind.LOW, 25),
+        BrightnessPresetTarget(BrightnessPresetKind.MEDIUM, 50),
+        BrightnessPresetTarget(BrightnessPresetKind.HIGH, BrightnessScale.MAX_PERCENT),
+    )
+
+    /** 按当前设备能力返回快捷档位目标：多级硬件按档位换算百分比，降级模式使用屏幕补光百分比。 */
+    fun targetsFor(supportsBrightness: Boolean, maxLevel: Int): List<BrightnessPresetTarget> =
+        if (supportsBrightness) {
+            forMaxLevel(maxLevel).map { preset ->
+                BrightnessPresetTarget(
+                    kind = preset.kind,
+                    percent = BrightnessScale.percentForHardwareLevel(preset.level, maxLevel),
+                )
+            }
+        } else {
+            screenFillTargets()
+        }
 }

@@ -1,5 +1,7 @@
 package com.zenkit.flashlight.ui
 
+import com.zenkit.flashlight.domain.BrightnessPresetTarget
+import com.zenkit.flashlight.domain.BrightnessPresets
 import com.zenkit.flashlight.domain.BrightnessScale
 import com.zenkit.flashlight.domain.FlashlightSettings
 import com.zenkit.flashlight.hardware.TorchCapabilities
@@ -64,6 +66,10 @@ data class FlashlightUiState(
         } else {
             BrightnessScale.MAX_PERCENT
         }
+
+    /** 当前设备能力下的快捷亮度档位（低 / 中 / 高）。 */
+    val brightnessPresets: List<BrightnessPresetTarget>
+        get() = BrightnessPresets.targetsFor(supportsBrightness, capabilities.maxBrightnessLevel)
 
     /** 定时关闭是否正在倒计时。 */
     val hasActiveTimer: Boolean get() = isOn && timerRemainingSeconds > 0

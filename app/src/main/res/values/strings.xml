@@ -37,6 +37,8 @@
     <string name="stage_arc_slider">亮度调节滑杆</string>
     <string name="stage_arc_slider_desc">当前亮度 %1$d%%，上下拖动调节，松手吸附档位</string>
     <string name="stage_hint">拖动弧线或按音量键调节亮度 · 双击回默认 · 长按最亮</string>
+    <string name="brightness_preset_label">%1$s %2$d%%</string>
+    <string name="brightness_preset_desc">%1$s亮度，%2$d%%</string>
     <string name="stage_sos_hint">SOS 熄灭间隔中调节，会在下一次点亮时生效</string>
 
     <!-- SOS 卡片 -->

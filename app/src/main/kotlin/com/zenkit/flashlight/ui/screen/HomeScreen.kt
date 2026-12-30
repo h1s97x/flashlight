@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.flashlight.R
 import com.zenkit.flashlight.domain.AutoOffTimer
+import com.zenkit.flashlight.domain.BrightnessPresetKind
 import com.zenkit.flashlight.domain.SosPattern
 import com.zenkit.flashlight.ui.FlashlightUiState
 import com.zenkit.flashlight.ui.components.BrightnessStage
@@ -100,7 +101,9 @@ fun HomeScreen(
     state: FlashlightUiState,
     onPowerClick: () -> Unit,
     onSosEnabledChange: (Boolean) -> Unit,
-    onBrightnessChange: (Int) -> Unit,
+    onBrightnessPreview: (Int) -> Unit,
+    onBrightnessCommit: (Int) -> Unit,
+    onBrightnessPreset: (BrightnessPresetKind) -> Unit,
     onBrightnessMax: () -> Unit,
     onBrightnessReset: () -> Unit,
     onTimerChange: (Int) -> Unit,
@@ -178,6 +181,13 @@ fun HomeScreen(
                         onSosEnabledChange = onSosEnabledChange,
                         onTimerChange = onTimerChange,
                     )
+                    BrightnessPresetRow(
+                        state = state,
+                        contentColor = contentColor,
+                        fillActive = fillActive,
+                        onSelect = onBrightnessPreset,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                     AnimatedVisibility(
                         visible = state.isSos,
                         enter = fadeIn(FlashlightMotion.mediumTween()) +
@@ -203,8 +213,8 @@ fun HomeScreen(
                         fillModeActive = fillActive,
                         beamColor = if (fillActive) Color(0xFFFFB65C) else StageBeamWarm,
                         onPowerClick = onPowerClick,
-                        onBrightnessPreview = onBrightnessChange,
-                        onBrightnessCommit = onBrightnessChange,
+                        onBrightnessPreview = onBrightnessPreview,
+                        onBrightnessCommit = onBrightnessCommit,
                         onBrightnessMax = onBrightnessMax,
                         onBrightnessReset = onBrightnessReset,
                         modifier = Modifier
@@ -547,6 +557,81 @@ private fun SosRhythmRow(
                     .clip(FlashlightPillShape)
                     .background(color),
             )
+        }
+    }
+}
+
+/** 快捷亮度档位：低 / 中 / 高，一键提交并高亮当前档位；每个按钮保持 48dp 触控热区。 */
+@Composable
+private fun BrightnessPresetRow(
+    state: FlashlightUiState,
+    contentColor: Color,
+    fillActive: Boolean,
+    onSelect: (BrightnessPresetKind) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberFlashlightHaptics()
+    val enabled = state.canUseTorch
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        state.brightnessPresets.forEach { preset ->
+            val label = stringResource(preset.kind.labelRes())
+            val active = state.brightnessPercent == preset.percent
+            val container by animateColorAsState(
+                targetValue = when {
+                    active && fillActive -> Color(0xFF2B2418)
+                    active -> StageBeamWarm
+                    else -> contentColor.copy(alpha = 0.08f)
+                },
+                animationSpec = FlashlightMotion.fastTween(),
+                label = "presetContainer",
+            )
+            val content by animateColorAsState(
+                targetValue = when {
+                    active && fillActive -> Color.White
+                    active -> StageTimerContent
+                    else -> contentColor.copy(alpha = if (enabled) 0.88f else 0.38f)
+                },
+                animationSpec = FlashlightMotion.fastTween(),
+                label = "presetContent",
+            )
+            val interaction = remember { MutableInteractionSource() }
+            val description = stringResource(R.string.brightness_preset_desc, label, preset.percent)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(FlashlightPillShape)
+                    .pressBounce(interaction, pressedScale = 0.94f, enabled = enabled)
+                    .semantics { contentDescription = description }
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = ripple(),
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = {
+                            haptics.tick()
+                            onSelect(preset.kind)
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.brightness_preset_label, label, preset.percent),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(FlashlightPillShape)
+                        .background(container)
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.SemiBold,
+                    color = content,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

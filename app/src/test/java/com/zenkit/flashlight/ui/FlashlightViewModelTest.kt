@@ -2,6 +2,7 @@ package com.zenkit.flashlight.ui
 
 import com.zenkit.flashlight.data.FlashlightStore
 import com.zenkit.flashlight.domain.AutoOffTimer
+import com.zenkit.flashlight.domain.BrightnessPresetKind
 import com.zenkit.flashlight.domain.FlashlightSettings
 import com.zenkit.flashlight.domain.SavedTorchState
 import com.zenkit.flashlight.domain.SosPattern
@@ -553,6 +554,129 @@ class FlashlightViewModelTest {
             previousLevel = level
         }
         assertEquals(10, tenLevelViewModel.uiState.value.brightnessLevel)
+    }
+
+    @Test
+    fun `brightness drag preview updates hardware live and persists once on commit`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        assertEquals(1, store.torchSaves)
+        assertEquals(listOf(2), controller.turnOnLevels)
+
+        viewModel.previewBrightnessPercent(50)
+        viewModel.previewBrightnessPercent(75)
+        viewModel.previewBrightnessPercent(100)
+        val previewed = viewModel.uiState.value
+        assertEquals(5, previewed.brightnessLevel)
+        assertEquals(100, previewed.brightnessPercent)
+        assertEquals(listOf(2, 3, 4, 5), controller.turnOnLevels)
+        // 拖动预览期间硬件实时跟手，但不写持久化存储。
+        assertEquals(1, store.torchSaves)
+        assertEquals(2, store.torchState.brightnessLevel)
+
+        viewModel.commitBrightnessPercent(100)
+        assertEquals(2, store.torchSaves)
+        assertEquals(5, store.torchState.brightnessLevel)
+        assertEquals(5, viewModel.uiState.value.brightnessLevel)
+
+        // 没有新的预览位移时，重复提交同一亮度不会重复写存储。
+        viewModel.commitBrightnessPercent(100)
+        assertEquals(2, store.torchSaves)
+    }
+
+    @Test
+    fun `screen fill drag preview updates percent live and persists only on release`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore(torchState = SavedTorchState(screenFillPercent = 40))
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        assertEquals(1, store.torchSaves)
+
+        viewModel.previewBrightnessPercent(41)
+        viewModel.previewBrightnessPercent(44)
+        assertEquals(44, viewModel.uiState.value.screenFillPercent)
+        assertEquals(1, store.torchSaves)
+        assertEquals(40, store.torchState.screenFillPercent)
+
+        viewModel.commitBrightnessPercent(45)
+        assertEquals(45, viewModel.uiState.value.screenFillPercent)
+        assertEquals(2, store.torchSaves)
+        assertEquals(45, store.torchState.screenFillPercent)
+
+        viewModel.commitBrightnessPercent(45)
+        assertEquals(2, store.torchSaves)
+    }
+
+    @Test
+    fun `brightness preview failure is silent and commit reports while keeping actual level`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        assertEquals(1, store.torchSaves)
+
+        viewModel.previewBrightnessPercent(50)
+        assertEquals(3, viewModel.uiState.value.brightnessLevel)
+        assertEquals(1, store.torchSaves)
+
+        controller.turnOnResult = false
+        viewModel.previewBrightnessPercent(100)
+        assertEquals(3, viewModel.uiState.value.brightnessLevel)
+        assertNull(viewModel.uiState.value.message)
+        assertEquals(1, store.torchSaves)
+
+        viewModel.commitBrightnessPercent(100)
+        val failed = viewModel.uiState.value
+        assertEquals(FlashlightMessage.BRIGHTNESS_FAILED, failed.message)
+        assertEquals(3, failed.brightnessLevel)
+        assertTrue(failed.isOn)
+        // 失败后持久化此前预览已实际生效的档位，避免状态快照与硬件不一致。
+        assertEquals(2, store.torchSaves)
+        assertEquals(3, store.torchState.brightnessLevel)
+    }
+
+    @Test
+    fun `brightness presets commit hardware levels and screen fill targets`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 3))
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.selectBrightnessPreset(BrightnessPresetKind.HIGH)
+        assertEquals(5, viewModel.uiState.value.brightnessLevel)
+        assertEquals(100, viewModel.uiState.value.brightnessPercent)
+        assertEquals(1, store.torchSaves)
+        assertEquals(5, store.torchState.brightnessLevel)
+
+        viewModel.selectBrightnessPreset(BrightnessPresetKind.MEDIUM)
+        assertEquals(3, viewModel.uiState.value.brightnessLevel)
+        assertEquals(50, viewModel.uiState.value.brightnessPercent)
+        assertEquals(2, store.torchSaves)
+
+        viewModel.selectBrightnessPreset(BrightnessPresetKind.LOW)
+        assertEquals(1, viewModel.uiState.value.brightnessLevel)
+        assertEquals(0, viewModel.uiState.value.brightnessPercent)
+        assertEquals(3, store.torchSaves)
+
+        val fillController = FakeTorchController(capabilities())
+        val fillStore = FakeFlashlightStore()
+        val fillViewModel = FlashlightViewModel(fillController, fillStore)
+        fillViewModel.selectBrightnessPreset(BrightnessPresetKind.LOW)
+        assertEquals(25, fillViewModel.uiState.value.screenFillPercent)
+        assertEquals(1, fillStore.torchSaves)
+        fillViewModel.selectBrightnessPreset(BrightnessPresetKind.MEDIUM)
+        assertEquals(50, fillViewModel.uiState.value.screenFillPercent)
+        assertEquals(2, fillStore.torchSaves)
+        fillViewModel.selectBrightnessPreset(BrightnessPresetKind.HIGH)
+        assertEquals(100, fillViewModel.uiState.value.screenFillPercent)
+        assertEquals(3, fillStore.torchSaves)
     }
 
     @Test
