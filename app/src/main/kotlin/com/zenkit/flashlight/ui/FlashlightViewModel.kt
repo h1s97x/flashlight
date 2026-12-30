@@ -8,6 +8,7 @@ import com.zenkit.flashlight.data.FlashlightStore
 import com.zenkit.flashlight.domain.BrightnessPresetKind
 import com.zenkit.flashlight.domain.BrightnessScale
 import com.zenkit.flashlight.domain.FlashlightSettings
+import com.zenkit.flashlight.domain.QuickAction
 import com.zenkit.flashlight.domain.SavedTorchState
 import com.zenkit.flashlight.domain.SosPattern
 import com.zenkit.flashlight.domain.SosSpeed
@@ -430,6 +431,59 @@ class FlashlightViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * 执行外部快捷入口动作（桌面快捷方式、小组件、外部 Intent）：
+     * 复用与主界面相同的状态机路径，保证硬件、持久化与提示一致。
+     */
+    fun executeQuickAction(action: QuickAction) {
+        if (!_uiState.value.hasFlash) {
+            showMessage(FlashlightMessage.NO_FLASH)
+            return
+        }
+        when (action) {
+            QuickAction.Toggle -> onPowerClick()
+            QuickAction.TurnOn -> {
+                val state = _uiState.value
+                if (state.isSos && !stopCurrentForSwitch()) return
+                val current = _uiState.value
+                when {
+                    current.isOn -> Unit
+                    !current.torchAvailable -> showMessage(FlashlightMessage.TORCH_UNAVAILABLE)
+                    else -> turnOnSteady()
+                }
+            }
+
+            QuickAction.TurnOff -> stopActiveLight()
+            QuickAction.ToggleSos -> setSosEnabled(!_uiState.value.isSos)
+            is QuickAction.SetTimer -> executeTimerAction(action.minutes)
+            is QuickAction.SetBrightnessPercent -> setBrightnessPercent(action.percent)
+        }
+    }
+
+    /** 从其它模式切换到常亮前先熄灭当前模式；关闭失败时保留原状态并返回 false。 */
+    private fun stopCurrentForSwitch(): Boolean {
+        val state = _uiState.value
+        if (state.isSos) stopSos()
+        return !_uiState.value.isSos
+    }
+
+    private fun executeTimerAction(minutes: Int) {
+        val state = _uiState.value
+        if (minutes <= 0) {
+            setAutoOffTimer(0)
+            return
+        }
+        if (!state.canUseTorch) {
+            showMessage(FlashlightMessage.TORCH_UNAVAILABLE)
+            return
+        }
+        if (!state.isOn) {
+            turnOnSteady()
+            if (!_uiState.value.isOn) return
+        }
+        setAutoOffTimer(minutes.coerceAtMost(MAX_TIMER_MINUTES))
     }
 
     fun setThemeMode(mode: ThemeMode) {

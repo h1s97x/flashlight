@@ -73,4 +73,7 @@ data class FlashlightUiState(
 
     /** 定时关闭是否正在倒计时。 */
     val hasActiveTimer: Boolean get() = isOn && timerRemainingSeconds > 0
+
+    /** 是否需要前台会话服务持续驱动（SOS 闪烁或定时关闭倒计时）。 */
+    val needsSession: Boolean get() = isSos || hasActiveTimer
 }

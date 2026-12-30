@@ -5,15 +5,18 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.zenkit.flashlight.FlashlightApplication
 import com.zenkit.flashlight.MainActivity
 import com.zenkit.flashlight.R
 import com.zenkit.flashlight.ui.FlashlightUiState
+import com.zenkit.flashlight.widget.FlashlightWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,7 +53,8 @@ class FlashlightSessionService : Service() {
         if (intent?.action == ACTION_STOP) {
             viewModel.stopActiveLight()
             val state = viewModel.uiState.value
-            if (!state.isSos && !state.hasActiveTimer) {
+            FlashlightWidgetUpdater.updateAll(this)
+            if (!state.needsSession) {
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -62,6 +66,7 @@ class FlashlightSessionService : Service() {
         // startForegroundService 启动后必须尽快进入前台，即使当前已无会话待执行。
         startAsForeground()
         ensureSessionJobs()
+        FlashlightWidgetUpdater.updateAll(this)
         return START_STICKY
     }
 
@@ -106,14 +111,15 @@ class FlashlightSessionService : Service() {
 
     private fun maybeStopSelf() {
         val state = viewModel.uiState.value
-        if (!state.isSos && !state.hasActiveTimer) {
+        FlashlightWidgetUpdater.updateAll(this)
+        if (!state.needsSession) {
             stopSelf()
         }
     }
 
     private fun refreshNotification() {
         val state = viewModel.uiState.value
-        if (!state.isSos && !state.hasActiveTimer) return
+        if (!state.needsSession) return
         val manager = getSystemService(NotificationManager::class.java)
         manager?.notify(NOTIFICATION_ID, buildNotification(state))
     }
@@ -189,6 +195,7 @@ class FlashlightSessionService : Service() {
         sosJob = null
         timerJob = null
         stopForeground(STOP_FOREGROUND_REMOVE)
+        FlashlightWidgetUpdater.updateAll(this)
         super.onDestroy()
     }
 
@@ -196,5 +203,19 @@ class FlashlightSessionService : Service() {
         const val ACTION_STOP = "com.zenkit.flashlight.action.STOP_SESSION"
         private const val CHANNEL_ID = "flashlight_session"
         private const val NOTIFICATION_ID = 1001
+
+        /**
+         * 按当前状态同步会话服务：SOS / 定时运行中则拉起前台服务，否则停止。
+         * 外部快捷入口等后台场景可能受前台服务启动限制，这里吞掉启动异常避免崩溃。
+         */
+        fun sync(context: Context, state: FlashlightUiState) {
+            val appContext = context.applicationContext
+            val intent = Intent(appContext, FlashlightSessionService::class.java)
+            if (state.needsSession) {
+                runCatching { ContextCompat.startForegroundService(appContext, intent) }
+            } else {
+                appContext.stopService(intent)
+            }
+        }
     }
 }

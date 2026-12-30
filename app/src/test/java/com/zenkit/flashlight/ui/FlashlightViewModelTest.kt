@@ -4,6 +4,7 @@ import com.zenkit.flashlight.data.FlashlightStore
 import com.zenkit.flashlight.domain.AutoOffTimer
 import com.zenkit.flashlight.domain.BrightnessPresetKind
 import com.zenkit.flashlight.domain.FlashlightSettings
+import com.zenkit.flashlight.domain.QuickAction
 import com.zenkit.flashlight.domain.SavedTorchState
 import com.zenkit.flashlight.domain.SosPattern
 import com.zenkit.flashlight.domain.SosSpeed
@@ -1429,5 +1430,123 @@ class FlashlightViewModelTest {
         assertEquals(60, store.torchState.screenFillPercent)
         assertEquals(0, store.torchState.timerTotalSeconds)
         assertEquals(0L, store.torchState.timerEndsAtMillis)
+    }
+
+    @Test
+    fun `quick actions toggle on off and switch between sos and steady`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.executeQuickAction(QuickAction.TurnOn)
+        assertTrue(viewModel.uiState.value.isOn)
+        assertTrue(viewModel.uiState.value.isLit)
+        assertTrue(controller.hardwareOn)
+
+        viewModel.executeQuickAction(QuickAction.TurnOff)
+        assertFalse(viewModel.uiState.value.isOn)
+        assertFalse(controller.hardwareOn)
+
+        viewModel.executeQuickAction(QuickAction.Toggle)
+        assertTrue(viewModel.uiState.value.isOn)
+        assertTrue(controller.hardwareOn)
+
+        viewModel.executeQuickAction(QuickAction.ToggleSos)
+        assertTrue(viewModel.uiState.value.isOn)
+        assertTrue(viewModel.uiState.value.isSos)
+
+        // SOS 运行中执行“开启常亮”：先熄灭 SOS 再以常亮重新点亮。
+        viewModel.executeQuickAction(QuickAction.TurnOn)
+        val steady = viewModel.uiState.value
+        assertTrue(steady.isOn)
+        assertFalse(steady.isSos)
+        assertTrue(steady.isLit)
+        assertTrue(controller.hardwareOn)
+
+        // SOS 熄灭失败时保持 SOS 状态，不谎报已切换为常亮。
+        viewModel.executeQuickAction(QuickAction.ToggleSos)
+        controller.turnOffResult = false
+        viewModel.executeQuickAction(QuickAction.TurnOn)
+        assertTrue(viewModel.uiState.value.isSos)
+        assertEquals(FlashlightMessage.TURN_OFF_FAILED, viewModel.uiState.value.message)
+        controller.turnOffResult = true
+
+        // 再次执行 Toggle 会整体关闭 SOS。
+        viewModel.executeQuickAction(QuickAction.Toggle)
+        val off = viewModel.uiState.value
+        assertFalse(off.isOn)
+        assertFalse(off.isSos)
+        assertFalse(off.isLit)
+        assertFalse(controller.hardwareOn)
+    }
+
+    @Test
+    fun `quick timer action powers on steady then schedules timer and cancels with zero`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val now = 1_000_000L
+        val viewModel = FlashlightViewModel(controller, store) { now }
+
+        viewModel.executeQuickAction(QuickAction.SetTimer(15))
+        val scheduled = viewModel.uiState.value
+        assertTrue(scheduled.isOn)
+        assertTrue(scheduled.isLit)
+        assertTrue(scheduled.hasActiveTimer)
+        assertEquals(15 * 60, scheduled.timerTotalSeconds)
+        assertEquals(15 * 60, scheduled.timerRemainingSeconds)
+        assertEquals(now + 15 * 60 * 1000L, scheduled.timerEndsAtMillis)
+        assertEquals(now + 15 * 60 * 1000L, store.torchState.timerEndsAtMillis)
+
+        viewModel.executeQuickAction(QuickAction.SetTimer(0))
+        val cancelled = viewModel.uiState.value
+        assertTrue(cancelled.isOn)
+        assertFalse(cancelled.hasActiveTimer)
+        assertEquals(0, cancelled.timerTotalSeconds)
+        assertEquals(0L, cancelled.timerEndsAtMillis)
+
+        // 硬件点亮失败时保持关闭且不设置定时。
+        viewModel.executeQuickAction(QuickAction.TurnOff)
+        controller.turnOnResult = false
+        viewModel.executeQuickAction(QuickAction.SetTimer(5))
+        val failed = viewModel.uiState.value
+        assertFalse(failed.isOn)
+        assertFalse(failed.hasActiveTimer)
+        assertEquals(FlashlightMessage.TURN_ON_FAILED, failed.message)
+    }
+
+    @Test
+    fun `quick brightness action applies hardware level or screen fill percent`() {
+        val hardwareController = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        )
+        val hardwareStore = FakeFlashlightStore()
+        val hardwareViewModel = FlashlightViewModel(hardwareController, hardwareStore)
+        hardwareViewModel.executeQuickAction(QuickAction.TurnOn)
+        hardwareViewModel.executeQuickAction(QuickAction.SetBrightnessPercent(100))
+        val hardware = hardwareViewModel.uiState.value
+        assertTrue(hardware.isOn)
+        assertEquals(5, hardware.brightnessLevel)
+        assertEquals(100, hardware.brightnessPercent)
+        assertEquals(5, hardwareStore.torchState.brightnessLevel)
+
+        val fillController = FakeTorchController(capabilities(supportsBrightness = false))
+        val fillStore = FakeFlashlightStore()
+        val fillViewModel = FlashlightViewModel(fillController, fillStore)
+        fillViewModel.executeQuickAction(QuickAction.SetBrightnessPercent(45))
+        assertEquals(45, fillViewModel.uiState.value.screenFillPercent)
+        assertEquals(45, fillStore.torchState.screenFillPercent)
+    }
+
+    @Test
+    fun `quick action without flash reports no flash and leaves hardware untouched`() {
+        val controller = FakeTorchController(capabilities(hasFlash = false))
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.executeQuickAction(QuickAction.TurnOn)
+        val state = viewModel.uiState.value
+        assertFalse(state.isOn)
+        assertEquals(FlashlightMessage.NO_FLASH, state.message)
+        assertTrue(controller.turnOnLevels.isEmpty())
     }
 }

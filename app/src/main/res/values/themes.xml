@@ -3,4 +3,15 @@
     <style name="Theme.ZenKitFlashlight" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@drawable/launch_screen</item>
     </style>
+
+    <!-- 透明快捷入口：不绘制界面、不显示窗口动画 -->
+    <style name="Theme.ZenKitFlashlight.QuickAction" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

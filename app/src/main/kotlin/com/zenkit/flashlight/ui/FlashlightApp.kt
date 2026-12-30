@@ -2,7 +2,6 @@ package com.zenkit.flashlight.ui
 
 import android.Manifest
 import android.app.Activity
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.WindowManager
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.zenkit.flashlight.domain.ThemeMode
+import com.zenkit.flashlight.domain.WidgetStateMapper
 import com.zenkit.flashlight.service.FlashlightSessionService
 import com.zenkit.flashlight.ui.screen.HomeScreen
 import com.zenkit.flashlight.ui.screen.SettingsScreen
@@ -57,6 +57,7 @@ import com.zenkit.flashlight.ui.theme.FlashlightDesign
 import com.zenkit.flashlight.ui.theme.FlashlightMotion
 import com.zenkit.flashlight.ui.theme.FlashlightSmallShape
 import com.zenkit.flashlight.ui.theme.FlashlightTheme
+import com.zenkit.flashlight.widget.FlashlightWidgetUpdater
 
 private enum class FlashlightScreen {
     MAIN,
@@ -127,9 +128,8 @@ private fun FlashlightContent(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* 拒绝通知权限时仍启动服务，SOS / 定时在系统任务管理器中可见 */ }
-    LaunchedEffect(state.isSos, state.hasActiveTimer) {
-        val serviceIntent = Intent(context, FlashlightSessionService::class.java)
-        if (state.isSos || state.hasActiveTimer) {
+    LaunchedEffect(state.needsSession, state.isSos, state.hasActiveTimer) {
+        if (state.needsSession) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(
                     context,
@@ -138,10 +138,19 @@ private fun FlashlightContent(
             ) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-            ContextCompat.startForegroundService(context, serviceIntent)
-        } else {
-            context.stopService(serviceIntent)
         }
+        FlashlightSessionService.sync(context, state)
+    }
+
+    // 照明状态变化时同步桌面小组件（SOS 点亮 / 熄灭间隔不触发刷新）。
+    val widgetState = WidgetStateMapper.stateFor(
+        hasFlash = state.hasFlash,
+        torchAvailable = state.torchAvailable,
+        isOn = state.isOn,
+        isSos = state.isSos,
+    )
+    LaunchedEffect(widgetState) {
+        FlashlightWidgetUpdater.updateAll(context)
     }
 
     // 一次性提示 -> 底部 Snackbar。

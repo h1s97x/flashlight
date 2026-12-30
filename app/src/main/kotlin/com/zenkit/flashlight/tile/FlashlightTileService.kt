@@ -6,7 +6,9 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.zenkit.flashlight.FlashlightApplication
 import com.zenkit.flashlight.R
+import com.zenkit.flashlight.service.FlashlightSessionService
 import com.zenkit.flashlight.ui.FlashlightUiState
+import com.zenkit.flashlight.widget.FlashlightWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,8 +45,12 @@ class FlashlightTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        container.flashlightViewModel.onPowerClick()
-        updateTile(container.flashlightViewModel.uiState.value)
+        val viewModel = container.flashlightViewModel
+        viewModel.onPowerClick()
+        val state = viewModel.uiState.value
+        FlashlightSessionService.sync(this, state)
+        FlashlightWidgetUpdater.updateAll(this)
+        updateTile(state)
     }
 
     private fun updateTile(state: FlashlightUiState) {

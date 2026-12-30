@@ -1,0 +1,36 @@
+package com.zenkit.flashlight.domain
+
+/** 桌面小组件展示的照明状态。 */
+enum class WidgetState {
+    OFF,
+    ON,
+    SOS,
+    UNAVAILABLE,
+}
+
+/** 桌面小组件布局形态：窄版仅切换，宽版额外提供 SOS 快捷按钮。 */
+enum class WidgetLayout {
+    SMALL,
+    WIDE,
+}
+
+/** 小组件状态与布局选择的纯逻辑映射，便于 JVM 单测覆盖。 */
+object WidgetStateMapper {
+    /** 宽度达到约两格时使用宽版布局。 */
+    const val WIDE_MIN_WIDTH_DP = 180
+
+    fun stateFor(
+        hasFlash: Boolean,
+        torchAvailable: Boolean,
+        isOn: Boolean,
+        isSos: Boolean,
+    ): WidgetState = when {
+        !hasFlash || !torchAvailable -> WidgetState.UNAVAILABLE
+        isSos && isOn -> WidgetState.SOS
+        isOn -> WidgetState.ON
+        else -> WidgetState.OFF
+    }
+
+    fun layoutFor(minWidthDp: Int): WidgetLayout =
+        if (minWidthDp >= WIDE_MIN_WIDTH_DP) WidgetLayout.WIDE else WidgetLayout.SMALL
+}

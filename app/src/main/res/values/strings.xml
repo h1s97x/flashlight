@@ -113,6 +113,25 @@
     <string name="tile_subtitle_sos">SOS 求救中</string>
     <string name="tile_subtitle_unavailable">不可用</string>
 
+    <!-- 桌面快捷方式与小组件 -->
+    <string name="shortcut_toggle_short">切换手电筒</string>
+    <string name="shortcut_toggle_long">打开或关闭手电筒</string>
+    <string name="shortcut_on_short">开启照明</string>
+    <string name="shortcut_on_long">立即开启手电筒常亮</string>
+    <string name="shortcut_off_short">关闭照明</string>
+    <string name="shortcut_off_long">立即关闭手电筒并停止闪烁</string>
+    <string name="shortcut_sos_short">SOS 求救</string>
+    <string name="shortcut_sos_long">发送 SOS 闪烁求救信号</string>
+    <string name="widget_label">手电筒快捷开关</string>
+    <string name="widget_desc">一键切换手电筒，宽版可直接启动 SOS 求救</string>
+    <string name="widget_state_off">已关闭</string>
+    <string name="widget_state_on">已开启</string>
+    <string name="widget_state_sos">SOS 求救</string>
+    <string name="widget_state_unavailable">不可用</string>
+    <string name="widget_action_toggle_desc">切换手电筒</string>
+    <string name="widget_action_sos">SOS</string>
+    <string name="widget_action_sos_desc">启动或停止 SOS 求救</string>
+
     <!-- 底部提示 -->
     <string name="msg_no_flash">当前设备没有闪光灯</string>
     <string name="msg_turn_on_failed">无法打开手电筒，可能被相机或其他应用占用</string>
