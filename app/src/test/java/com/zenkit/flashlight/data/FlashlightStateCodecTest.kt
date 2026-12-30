@@ -21,7 +21,7 @@ class FlashlightStateCodecTest {
             assertEquals(settings, FlashlightStateCodec.decodeSettings(FlashlightStateCodec.encodeSettings(settings)))
         }
         assertEquals(
-            "2|DARK|FAST|1|STROBE|50|0|WARM",
+            "3|DARK|FAST|1|STROBE|50|0|WARM|0",
             FlashlightStateCodec.encodeSettings(FlashlightSettings(ThemeMode.DARK, SosSpeed.FAST, true)),
         )
     }
@@ -37,6 +37,8 @@ class FlashlightStateCodecTest {
             "1|UNKNOWN|FAST|1",
             "1|DARK|TURBO|1",
             "1|DARK|FAST|yes",
+            "3|DARK|FAST|1|STROBE|50|0|WARM",
+            "3|DARK|FAST|1|STROBE|50|0|WARM|maybe",
             "garbage",
         )
         invalid.forEach { raw ->
@@ -153,13 +155,13 @@ class FlashlightStateCodecTest {
 
     @Test
     fun `strobe settings stay optional and snap frequency`() {
-        // 默认爆闪 5.0Hz 仍写旧的 4 字段格式。
+        // 默认爆闪 5.0Hz 完整写入 v3 设置字段。
         assertEquals(
-            "2|SYSTEM|STANDARD|0|STROBE|50|0|WARM",
+            "3|SYSTEM|STANDARD|0|STROBE|50|0|WARM|0",
             FlashlightStateCodec.encodeSettings(FlashlightSettings()),
         )
         assertEquals(
-            "2|DARK|FAST|1|STROBE|70|0|WARM",
+            "3|DARK|FAST|1|STROBE|70|0|WARM|0",
             FlashlightStateCodec.encodeSettings(
                 FlashlightSettings(
                     themeMode = ThemeMode.DARK,
@@ -176,7 +178,7 @@ class FlashlightStateCodecTest {
             strobeFrequencyTenths = 15,
         )
         val encoded = FlashlightStateCodec.encodeSettings(beacon)
-        assertEquals("2|LIGHT|STANDARD|0|BEACON|15|0|WARM", encoded)
+        assertEquals("3|LIGHT|STANDARD|0|BEACON|15|0|WARM|0", encoded)
         assertEquals(beacon, FlashlightStateCodec.decodeSettings(encoded))
 
         // 编码前按模式吸附步进档位；解码也会吸附非整档频率。
@@ -368,27 +370,56 @@ class FlashlightStateCodecTest {
             screenLightPreset = ScreenLightPreset.BLUE,
         )
         val encoded = FlashlightStateCodec.encodeSettings(custom)
-        assertEquals("2|SYSTEM|SLOW|1|BEACON|15|1|BLUE", encoded)
+        assertEquals("3|SYSTEM|SLOW|1|BEACON|15|1|BLUE|0", encoded)
         assertEquals(custom, FlashlightStateCodec.decodeSettings(encoded))
         // 所有预设都能往返。
         ScreenLightPreset.entries.forEach { preset ->
             val settings = custom.copy(screenLightPreset = preset)
             assertEquals(settings, FlashlightStateCodec.decodeSettings(FlashlightStateCodec.encodeSettings(settings)))
         }
-        // v1 旧设置快照仍解码为默认关闭屏幕补光与暖色预设。
+        // v1 / v2 旧设置快照仍解码为默认关闭屏幕补光与常亮通知、暖色预设。
         val legacy = FlashlightStateCodec.decodeSettings("1|DARK|FAST|1|BEACON|15")
         assertEquals(ThemeMode.DARK, legacy.themeMode)
         assertEquals(false, legacy.screenFillEnabled)
         assertEquals(ScreenLightPreset.WARM, legacy.screenLightPreset)
-        // v2 结构损坏或未知预设回退默认值。
+        assertEquals(false, legacy.steadyNotification)
+        val legacyV2 = FlashlightStateCodec.decodeSettings("2|SYSTEM|SLOW|1|BEACON|15|1|BLUE")
+        assertEquals(custom, legacyV2)
+        assertEquals(false, legacyV2.steadyNotification)
+        // v2 / v3 结构损坏、未知预设或非 0/1 常亮通知开关回退默认值。
         listOf(
             "2|DARK|FAST|1|STROBE|50|0",
             "2|DARK|FAST|1|STROBE|50|maybe|WARM",
             "2|DARK|FAST|1|STROBE|50|1|RAINBOW",
             "2|DARK|FAST|1|BEACON|25|0|WARM",
+            "3|DARK|FAST|1|STROBE|50|0|WARM",
+            "3|DARK|FAST|1|STROBE|50|0|WARM|maybe",
+            "3|DARK|FAST|1|STROBE|50|1|RAINBOW|1",
+            "3|DARK|FAST|1|BEACON|25|0|WARM|1",
         ).forEach { raw ->
             assertEquals(FlashlightSettings(), FlashlightStateCodec.decodeSettings(raw), "raw=$raw")
         }
+    }
+
+    @Test
+    fun `v3 settings round trip keeps steady notification toggle`() {
+        val custom = FlashlightSettings(
+            themeMode = ThemeMode.LIGHT,
+            sosSpeed = SosSpeed.FAST,
+            autoOffOnExit = true,
+            strobeMode = StrobeMode.BEACON,
+            strobeFrequencyTenths = 20,
+            screenFillEnabled = true,
+            screenLightPreset = ScreenLightPreset.RED,
+            steadyNotification = true,
+        )
+        val encoded = FlashlightStateCodec.encodeSettings(custom)
+        assertEquals("3|LIGHT|FAST|1|BEACON|20|1|RED|1", encoded)
+        assertEquals(custom, FlashlightStateCodec.decodeSettings(encoded))
+        assertEquals(
+            custom.copy(steadyNotification = false),
+            FlashlightStateCodec.decodeSettings("3|LIGHT|FAST|1|BEACON|20|1|RED|0"),
+        )
     }
 
     @Test

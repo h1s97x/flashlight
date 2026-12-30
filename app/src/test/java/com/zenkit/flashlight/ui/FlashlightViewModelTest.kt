@@ -8,6 +8,7 @@ import com.zenkit.flashlight.domain.LightSource
 import com.zenkit.flashlight.domain.QuickAction
 import com.zenkit.flashlight.domain.SavedTorchState
 import com.zenkit.flashlight.domain.ScreenLightPreset
+import com.zenkit.flashlight.domain.SessionAction
 import com.zenkit.flashlight.domain.SosPattern
 import com.zenkit.flashlight.domain.SosSpeed
 import com.zenkit.flashlight.domain.StrobeMode
@@ -2286,5 +2287,166 @@ class FlashlightViewModelTest {
         assertFalse(autoController.hardwareOn)
         assertFalse(autoStore.torchState.active)
         assertFalse(autoStore.torchState.strobe)
+    }
+
+    @Test
+    fun `steady notification policy requires session only for steady on`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 3))
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        assertTrue(viewModel.uiState.value.isOn)
+        assertFalse(viewModel.uiState.value.keepsSteadyNotification)
+        assertFalse(viewModel.uiState.value.needsSession)
+
+        // 开关开启后常亮期间需要前台会话；重复设置不重复持久化。
+        viewModel.setSteadyNotification(true)
+        viewModel.setSteadyNotification(true)
+        assertTrue(store.settings.steadyNotification)
+        assertEquals(1, store.settingsSaves)
+        assertTrue(viewModel.uiState.value.keepsSteadyNotification)
+        assertTrue(viewModel.uiState.value.needsSession)
+
+        // 定时关闭叠加时常亮通知继续保留，由同一会话驱动倒计时与快捷动作。
+        viewModel.setAutoOffTimer(5)
+        assertTrue(viewModel.uiState.value.keepsSteadyNotification)
+        assertTrue(viewModel.uiState.value.hasActiveTimer)
+        assertTrue(viewModel.uiState.value.needsSession)
+
+        // 进入 SOS 闪烁后由闪烁驱动会话，不再视为常亮常驻通知。
+        viewModel.setSosEnabled(true)
+        assertTrue(viewModel.uiState.value.isSos)
+        assertFalse(viewModel.uiState.value.keepsSteadyNotification)
+        assertTrue(viewModel.uiState.value.needsSession)
+
+        // 关闭后不再需要任何前台会话。
+        viewModel.stopActiveLight()
+        assertFalse(viewModel.uiState.value.isOn)
+        assertFalse(viewModel.uiState.value.keepsSteadyNotification)
+        assertFalse(viewModel.uiState.value.needsSession)
+
+        // 关闭状态下切换设置只更新偏好，不触发会话。
+        viewModel.setSteadyNotification(false)
+        assertEquals(2, store.settingsSaves)
+        assertFalse(store.settings.steadyNotification)
+        assertFalse(viewModel.uiState.value.needsSession)
+    }
+
+    @Test
+    fun `steady notification blinks stay out of steady session and auto off ends it`() {
+        val strobeController = FakeTorchController(capabilities())
+        val strobeStore = FakeFlashlightStore(settings = FlashlightSettings(steadyNotification = true))
+        val strobeViewModel = FlashlightViewModel(strobeController, strobeStore)
+        strobeViewModel.setStrobeEnabled(true)
+        assertTrue(strobeViewModel.uiState.value.isStrobe)
+        assertFalse(strobeViewModel.uiState.value.keepsSteadyNotification)
+        assertTrue(strobeViewModel.uiState.value.needsSession)
+
+        // 离场自动关闭与常亮通知同时开启时，进入后台熄灭常亮并释放会话。
+        val autoController = FakeTorchController(capabilities())
+        val autoStore = FakeFlashlightStore(
+            settings = FlashlightSettings(autoOffOnExit = true, steadyNotification = true),
+        )
+        val autoViewModel = FlashlightViewModel(autoController, autoStore)
+        autoViewModel.onPowerClick()
+        assertTrue(autoViewModel.uiState.value.keepsSteadyNotification)
+        autoViewModel.onAppBackgrounded()
+        assertFalse(autoViewModel.uiState.value.isOn)
+        assertFalse(autoViewModel.uiState.value.keepsSteadyNotification)
+        assertFalse(autoViewModel.uiState.value.needsSession)
+        assertFalse(autoController.hardwareOn)
+    }
+
+    @Test
+    fun `session actions adjust hardware brightness cycle timer and stop`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 3))
+        val now = 1_000_000L
+        val viewModel = FlashlightViewModel(controller, store) { now }
+        viewModel.onPowerClick()
+        assertEquals(listOf(3), controller.turnOnLevels)
+
+        viewModel.executeSessionAction(SessionAction.BRIGHTNESS_UP)
+        assertEquals(4, viewModel.uiState.value.brightnessLevel)
+        assertEquals(75, viewModel.uiState.value.brightnessPercent)
+        assertEquals(4, store.torchState.brightnessLevel)
+
+        viewModel.executeSessionAction(SessionAction.BRIGHTNESS_DOWN)
+        assertEquals(3, viewModel.uiState.value.brightnessLevel)
+        assertEquals(50, viewModel.uiState.value.brightnessPercent)
+
+        // 定时动作按 关 → 5 → 15 → 30 → 关 循环，每次都持久化截止时间。
+        viewModel.executeSessionAction(SessionAction.CYCLE_TIMER)
+        assertEquals(300, viewModel.uiState.value.timerTotalSeconds)
+        assertEquals(300, viewModel.uiState.value.timerRemainingSeconds)
+        assertTrue(viewModel.uiState.value.hasActiveTimer)
+        assertEquals(now + 300_000L, store.torchState.timerEndsAtMillis)
+
+        viewModel.executeSessionAction(SessionAction.CYCLE_TIMER)
+        assertEquals(900, viewModel.uiState.value.timerTotalSeconds)
+        assertEquals(now + 900_000L, store.torchState.timerEndsAtMillis)
+
+        viewModel.executeSessionAction(SessionAction.CYCLE_TIMER)
+        assertEquals(1800, viewModel.uiState.value.timerTotalSeconds)
+
+        viewModel.executeSessionAction(SessionAction.CYCLE_TIMER)
+        assertEquals(0, viewModel.uiState.value.timerTotalSeconds)
+        assertFalse(viewModel.uiState.value.hasActiveTimer)
+        assertEquals(0L, store.torchState.timerEndsAtMillis)
+
+        // 亮度切换失败时保留实际档位并提示。
+        controller.turnOnResult = false
+        viewModel.executeSessionAction(SessionAction.BRIGHTNESS_UP)
+        assertEquals(3, viewModel.uiState.value.brightnessLevel)
+        assertEquals(FlashlightMessage.BRIGHTNESS_FAILED, viewModel.uiState.value.message)
+        controller.turnOnResult = true
+
+        viewModel.executeSessionAction(SessionAction.STOP)
+        val stopped = viewModel.uiState.value
+        assertFalse(stopped.isOn)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
+
+        // 关闭状态下的定时动作被忽略。
+        viewModel.executeSessionAction(SessionAction.CYCLE_TIMER)
+        assertEquals(0, viewModel.uiState.value.timerTotalSeconds)
+        assertFalse(viewModel.uiState.value.isOn)
+    }
+
+    @Test
+    fun `session actions tune screen fill brightness and stop without hardware`() {
+        val controller = FakeTorchController(capabilities(hasFlash = false))
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        viewModel.setBrightnessPercent(50)
+
+        viewModel.executeSessionAction(SessionAction.BRIGHTNESS_UP)
+        assertEquals(55, viewModel.uiState.value.brightnessPercent)
+        assertEquals(55, store.torchState.screenFillPercent)
+        viewModel.executeSessionAction(SessionAction.BRIGHTNESS_DOWN)
+        assertEquals(50, viewModel.uiState.value.brightnessPercent)
+        viewModel.executeSessionAction(SessionAction.BRIGHTNESS_DOWN)
+        assertEquals(45, viewModel.uiState.value.brightnessPercent)
+        assertEquals(45, store.torchState.screenFillPercent)
+        assertTrue(controller.turnOnLevels.isEmpty())
+
+        viewModel.executeSessionAction(SessionAction.CYCLE_TIMER)
+        assertTrue(viewModel.uiState.value.hasActiveTimer)
+        assertEquals(300, viewModel.uiState.value.timerTotalSeconds)
+        viewModel.executeSessionAction(SessionAction.CYCLE_TIMER)
+        assertEquals(900, viewModel.uiState.value.timerTotalSeconds)
+
+        viewModel.executeSessionAction(SessionAction.STOP)
+        val stopped = viewModel.uiState.value
+        assertFalse(stopped.isOn)
+        assertFalse(stopped.hasActiveTimer)
+        assertFalse(store.torchState.active)
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertEquals(0, controller.turnOffCalls)
     }
 }

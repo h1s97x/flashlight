@@ -11,6 +11,8 @@ import com.zenkit.flashlight.domain.FlashlightSettings
 import com.zenkit.flashlight.domain.QuickAction
 import com.zenkit.flashlight.domain.SavedTorchState
 import com.zenkit.flashlight.domain.ScreenLightPreset
+import com.zenkit.flashlight.domain.SessionAction
+import com.zenkit.flashlight.domain.SessionControl
 import com.zenkit.flashlight.domain.SosPattern
 import com.zenkit.flashlight.domain.SosSpeed
 import com.zenkit.flashlight.domain.StrobeMode
@@ -642,6 +644,23 @@ class FlashlightViewModel(
     }
 
     /**
+     * 统一分发通知栏快捷动作：亮度 ±5%、循环定时（关 → 5 → 15 → 30 → 关）与关闭。
+     * 复用界面 / 音量键 / 外部入口相同的方法，保证硬件、持久化、提示与状态一致。
+     */
+    fun executeSessionAction(action: SessionAction) {
+        when (action) {
+            SessionAction.BRIGHTNESS_DOWN -> adjustBrightnessBy(-BrightnessScale.VOLUME_STEP_PERCENT)
+            SessionAction.BRIGHTNESS_UP -> adjustBrightnessBy(BrightnessScale.VOLUME_STEP_PERCENT)
+            SessionAction.CYCLE_TIMER -> {
+                val state = _uiState.value
+                setAutoOffTimer(SessionControl.nextTimerMinutes(state.timerTotalSeconds))
+            }
+
+            SessionAction.STOP -> stopActiveLight()
+        }
+    }
+
+    /**
      * 执行外部快捷入口动作（桌面快捷方式、小组件、外部 Intent）：
      * 复用与主界面相同的状态机路径，保证硬件、持久化与提示一致。
      */
@@ -757,6 +776,12 @@ class FlashlightViewModel(
     fun setAutoOffOnExit(enabled: Boolean) {
         if (_uiState.value.settings.autoOffOnExit == enabled) return
         updateSettings { it.copy(autoOffOnExit = enabled) }
+    }
+
+    /** 开关常亮常驻通知；开启后常亮时由前台服务维持通知与控制动作。 */
+    fun setSteadyNotification(enabled: Boolean) {
+        if (_uiState.value.settings.steadyNotification == enabled) return
+        updateSettings { it.copy(steadyNotification = enabled) }
     }
 
     private fun updateSettings(transform: (FlashlightSettings) -> FlashlightSettings) {

@@ -142,12 +142,16 @@ private fun FlashlightContent(
     }
     LaunchedEffect(
         state.needsSession,
+        state.isOn,
         state.isSos,
         state.isStrobe,
         state.hasActiveTimer,
         state.strobeMode,
         state.strobeFrequencyTenths,
         state.settings.sosSpeed,
+        state.settings.steadyNotification,
+        state.brightnessPercent,
+        state.usesScreenFill,
     ) {
         FlashlightSessionService.sync(context, state)
     }
@@ -227,6 +231,7 @@ private fun FlashlightContent(
                     onScreenFillEnabledChange = viewModel::setScreenFillEnabled,
                     onScreenLightPresetChange = viewModel::setScreenLightPreset,
                     onAutoOffOnExitChange = viewModel::setAutoOffOnExit,
+                    onSteadyNotificationChange = viewModel::setSteadyNotification,
                     onSosSpeedChange = viewModel::setSosSpeed,
                     onBack = { screen = FlashlightScreen.MAIN },
                 )

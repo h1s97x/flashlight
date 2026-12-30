@@ -11,6 +11,8 @@ data class FlashlightSettings(
     val screenFillEnabled: Boolean = false,
     /** 屏幕补光的颜色预设。 */
     val screenLightPreset: ScreenLightPreset = ScreenLightPreset.WARM,
+    /** 常亮期间是否保留前台通知并提供亮度 / 定时 / 关闭快捷动作。 */
+    val steadyNotification: Boolean = false,
 )
 
 /**

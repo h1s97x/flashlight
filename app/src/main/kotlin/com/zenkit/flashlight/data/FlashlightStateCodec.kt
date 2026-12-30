@@ -10,13 +10,15 @@ import com.zenkit.flashlight.domain.ThemeMode
 
 /**
  * 设置与运行态快照的纯 Kotlin 编解码。
- * 格式：单行记录，字段用 '|' 分隔，首字段为版本号；当前写入 v2，仍可读取 v1 旧快照。
- * 未知版本或损坏数据回退默认值。
+ * 格式：单行记录，字段用 '|' 分隔，首字段为版本号；设置写入 v3（新增常亮通知开关），
+ * 运行态快照仍为 v2；仍可读取 v1 / v2 旧记录。未知版本或损坏数据回退默认值。
  */
 object FlashlightStateCodec {
     private const val FIELD_SEP = "|"
     private const val VERSION_V1 = "1"
-    private const val VERSION = "2"
+    private const val VERSION_V2 = "2"
+    private const val VERSION_SETTINGS = "3"
+    private const val VERSION_TORCH = "2"
     private const val MAX_SAVED_BRIGHTNESS = 1_000
     private const val MAX_TIMER_SECONDS = 30 * 60
 
@@ -24,7 +26,7 @@ object FlashlightStateCodec {
         val mode = settings.strobeMode
         val frequency = StrobePattern.snap(settings.strobeFrequencyTenths, mode)
         return listOf(
-            VERSION,
+            VERSION_SETTINGS,
             settings.themeMode.name,
             settings.sosSpeed.name,
             if (settings.autoOffOnExit) "1" else "0",
@@ -32,6 +34,7 @@ object FlashlightStateCodec {
             frequency.toString(),
             if (settings.screenFillEnabled) "1" else "0",
             settings.screenLightPreset.name,
+            if (settings.steadyNotification) "1" else "0",
         ).joinToString(FIELD_SEP)
     }
 
@@ -41,7 +44,8 @@ object FlashlightStateCodec {
             val fields = raw.split(FIELD_SEP)
             when (fields.firstOrNull()) {
                 VERSION_V1 -> decodeSettingsV1(fields)
-                VERSION -> decodeSettingsV2(fields)
+                VERSION_V2 -> decodeSettingsV2(fields)
+                VERSION_SETTINGS -> decodeSettingsV3(fields)
                 else -> FlashlightSettings()
             }
         }.getOrDefault(FlashlightSettings())
@@ -67,28 +71,42 @@ object FlashlightStateCodec {
             strobeFrequency = strobeFrequency,
             screenFillEnabled = false,
             screenLightPreset = ScreenLightPreset.WARM,
-        )
+            steadyNotification = false,
+        ) ?: FlashlightSettings()
     }
 
     private fun decodeSettingsV2(fields: List<String>): FlashlightSettings {
         if (fields.size != 8) return FlashlightSettings()
-        val mode = StrobeMode.valueOf(fields[4])
-        val frequency = fields[5].toIntOrNull() ?: return FlashlightSettings()
+        return parseSettingsV2Fields(fields) ?: FlashlightSettings()
+    }
+
+    private fun decodeSettingsV3(fields: List<String>): FlashlightSettings {
+        if (fields.size != 9) return FlashlightSettings()
+        val base = parseSettingsV2Fields(fields) ?: return FlashlightSettings()
+        val steadyNotification = parseFlag(fields[8]) ?: return FlashlightSettings()
+        return base.copy(steadyNotification = steadyNotification)
+    }
+
+    /** 解析 v2 与 v3 共有的前 8 个字段；任何字段非法返回 null 由调用方回退默认设置。 */
+    private fun parseSettingsV2Fields(fields: List<String>): FlashlightSettings? {
+        val mode = runCatching { StrobeMode.valueOf(fields[4]) }.getOrNull() ?: return null
+        val frequency = fields[5].toIntOrNull() ?: return null
         if (frequency !in StrobePattern.minTenths(mode)..StrobePattern.maxTenths(mode)) {
-            return FlashlightSettings()
+            return null
         }
         val screenFillEnabled = when (fields[6]) {
             "1" -> true
             "0" -> false
-            else -> return FlashlightSettings()
+            else -> return null
         }
-        val preset = ScreenLightPreset.fromName(fields[7]) ?: return FlashlightSettings()
+        val preset = ScreenLightPreset.fromName(fields[7]) ?: return null
         return buildSettings(
             fields = fields,
             strobeMode = mode,
             strobeFrequency = StrobePattern.snap(frequency, mode),
             screenFillEnabled = screenFillEnabled,
             screenLightPreset = preset,
+            steadyNotification = false,
         )
     }
 
@@ -98,19 +116,23 @@ object FlashlightStateCodec {
         strobeFrequency: Int,
         screenFillEnabled: Boolean,
         screenLightPreset: ScreenLightPreset,
-    ): FlashlightSettings = FlashlightSettings(
-        themeMode = ThemeMode.valueOf(fields[1]),
-        sosSpeed = SosSpeed.valueOf(fields[2]),
-        autoOffOnExit = when (fields[3]) {
-            "1" -> true
-            "0" -> false
-            else -> return FlashlightSettings()
-        },
-        strobeMode = strobeMode,
-        strobeFrequencyTenths = strobeFrequency,
-        screenFillEnabled = screenFillEnabled,
-        screenLightPreset = screenLightPreset,
-    )
+        steadyNotification: Boolean,
+    ): FlashlightSettings? = runCatching {
+        FlashlightSettings(
+            themeMode = ThemeMode.valueOf(fields[1]),
+            sosSpeed = SosSpeed.valueOf(fields[2]),
+            autoOffOnExit = when (fields[3]) {
+                "1" -> true
+                "0" -> false
+                else -> return null
+            },
+            strobeMode = strobeMode,
+            strobeFrequencyTenths = strobeFrequency,
+            screenFillEnabled = screenFillEnabled,
+            screenLightPreset = screenLightPreset,
+            steadyNotification = steadyNotification,
+        )
+    }.getOrNull()
 
     fun encodeTorchState(state: SavedTorchState): String {
         val level = state.brightnessLevel.coerceIn(1, MAX_SAVED_BRIGHTNESS)
@@ -123,7 +145,7 @@ object FlashlightStateCodec {
         val frequency = StrobePattern.snap(state.strobeFrequencyTenths, mode)
         val screenFill = state.active && state.screenFill
         return listOf(
-            VERSION,
+            VERSION_TORCH,
             if (state.active) "1" else "0",
             if (state.sos) "1" else "0",
             level.toString(),
@@ -143,7 +165,7 @@ object FlashlightStateCodec {
             val fields = raw.split(FIELD_SEP)
             when (fields.firstOrNull()) {
                 VERSION_V1 -> decodeTorchStateV1(fields)
-                VERSION -> decodeTorchStateV2(fields)
+                VERSION_TORCH -> decodeTorchStateV2(fields)
                 else -> SavedTorchState()
             }
         }.getOrDefault(SavedTorchState())

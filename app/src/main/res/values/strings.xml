@@ -112,6 +112,8 @@
     <string name="settings_section_behavior">使用行为</string>
     <string name="settings_auto_off_title">离开应用时自动关闭</string>
     <string name="settings_auto_off_desc">开启后，切到后台或锁屏会自动熄灭常亮并停止 SOS / 爆闪；关闭则常亮保持，SOS / 爆闪在后台继续闪烁并显示通知，可从通知栏随时关闭。</string>
+    <string name="settings_steady_notification_title">常亮时显示常驻通知</string>
+    <string name="settings_steady_notification_desc">开启后，常亮期间在通知栏保留控制卡片，可直接调亮度（±5%）、循环定时（关 / 5 / 15 / 30 分钟）或关闭手电筒；需要 Android 13 及以上通知权限，拒绝后照明仍正常。若同时开启「离开应用时自动关闭」，离开应用会先熄灭照明，通知也随之结束。</string>
     <string name="settings_section_sos">SOS 求救</string>
     <string name="settings_sos_speed_title">闪烁节奏</string>
     <string name="settings_sos_speed_desc">完成一轮循环约：慢速 9.5 秒 · 标准 6.8 秒 · 快速 4.4 秒。</string>
@@ -125,7 +127,12 @@
 
     <!-- 前台服务通知 -->
     <string name="session_channel_name">手电筒运行状态</string>
-    <string name="session_channel_desc">显示正在运行的 SOS / 爆闪 / 信标闪烁与定时关闭倒计时，可直接关闭手电筒。</string>
+    <string name="session_channel_desc">显示正在运行的 SOS / 爆闪 / 信标闪烁、定时关闭倒计时与常亮控制，可直接调节亮度、设置定时或关闭手电筒。</string>
+    <string name="session_notification_steady_title">手电筒常亮中</string>
+    <string name="session_notification_steady_text">亮度 %1$d%%</string>
+    <string name="session_notification_fill_text">屏幕补光 %1$d%%</string>
+    <string name="session_notification_steady_and_timer_text">亮度 %1$d%% · 定时关闭剩余 %2$s</string>
+    <string name="session_notification_fill_and_timer_text">屏幕补光 %1$d%% · 定时关闭剩余 %2$s</string>
     <string name="session_notification_sos_title">正在发送 SOS 求救信号</string>
     <string name="session_notification_sos_text">手电筒正按摩尔斯码循环闪烁，点击返回应用</string>
     <string name="session_notification_sos_and_timer_text">SOS 闪烁中 · 定时关闭剩余 %1$s</string>
@@ -138,6 +145,9 @@
     <string name="session_notification_timer_text">将在 %1$s 后自动关闭手电筒</string>
     <string name="session_notification_idle_title">手电筒</string>
     <string name="session_notification_idle_text">正在准备手电筒会话</string>
+    <string name="session_notification_brightness_down_action">亮度 −5%</string>
+    <string name="session_notification_brightness_up_action">亮度 +5%</string>
+    <string name="session_notification_timer_action">定时</string>
     <string name="session_notification_stop_action">关闭</string>
 
     <!-- 快捷设置磁贴 -->

@@ -41,7 +41,7 @@ import com.zenkit.flashlight.ui.components.staggeredEntrance
 import com.zenkit.flashlight.ui.labelRes
 import com.zenkit.flashlight.ui.theme.FlashlightDesign
 
-/** 设置页：深色模式、照明来源与屏幕补光颜色、离场自动关闭、SOS 节奏与关于 / 隐私说明。 */
+/** 设置页：深色模式、照明来源与屏幕补光颜色、离场自动关闭与常亮通知、SOS 节奏与关于 / 隐私说明。 */
 @Composable
 fun SettingsScreen(
     state: FlashlightUiState,
@@ -49,6 +49,7 @@ fun SettingsScreen(
     onScreenFillEnabledChange: (Boolean) -> Unit,
     onScreenLightPresetChange: (ScreenLightPreset) -> Unit,
     onAutoOffOnExitChange: (Boolean) -> Unit,
+    onSteadyNotificationChange: (Boolean) -> Unit,
     onSosSpeedChange: (SosSpeed) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -198,6 +199,13 @@ fun SettingsScreen(
                             subtitle = stringResource(R.string.settings_auto_off_desc),
                             checked = state.settings.autoOffOnExit,
                             onCheckedChange = onAutoOffOnExitChange,
+                        )
+                        HorizontalDivider(color = palette.divider, thickness = 1.dp)
+                        ToggleRow(
+                            title = stringResource(R.string.settings_steady_notification_title),
+                            subtitle = stringResource(R.string.settings_steady_notification_desc),
+                            checked = state.settings.steadyNotification,
+                            onCheckedChange = onSteadyNotificationChange,
                         )
                     }
                 }

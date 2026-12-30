@@ -80,7 +80,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="SOS blinking, strobe/beacon flashing and auto-off timer for the flashlight" />
+                android:value="SOS blinking, strobe/beacon flashing, auto-off timer and steady notification controls for the flashlight" />
         </service>
 
         <service

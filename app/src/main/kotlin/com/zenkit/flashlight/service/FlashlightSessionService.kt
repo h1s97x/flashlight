@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.zenkit.flashlight.FlashlightApplication
 import com.zenkit.flashlight.MainActivity
 import com.zenkit.flashlight.R
+import com.zenkit.flashlight.domain.SessionAction
 import com.zenkit.flashlight.domain.StrobeClock
 import com.zenkit.flashlight.domain.StrobeMode
 import com.zenkit.flashlight.domain.StrobePattern
@@ -34,10 +35,11 @@ import java.util.Locale
 /**
  * 手电筒会话前台服务：驱动 [SOS 节奏][com.zenkit.flashlight.domain.SosPattern]、
  * [爆闪 / 信标节奏][com.zenkit.flashlight.domain.StrobePattern] 与定时关闭倒计时，
- * 并显示可一键关闭的常驻通知，使切到后台或锁屏后仍能继续工作。
+ * 并在需要时（含用户开启的常亮常驻通知）显示带亮度 ±5%、循环定时与关闭动作的通知，
+ * 使切到后台或锁屏后仍能继续工作并从通知栏控制。
  *
  * 状态与界面共用同一个 [com.zenkit.flashlight.ui.FlashlightViewModel]；
- * 所有硬件操作仍由 ViewModel 同步执行，服务只负责计时与通知。
+ * 所有硬件操作仍由 ViewModel 同步执行，服务只负责计时、动作分发与通知。
  */
 class FlashlightSessionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -56,16 +58,18 @@ class FlashlightSessionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            viewModel.stopActiveLight()
+        val action = SessionAction.fromIntentAction(intent?.action)
+        if (action != null) {
+            // 从通知进入时可能通过 startForegroundService 拉起服务，先满足前台时限再分发动作。
+            startAsForeground()
+            viewModel.executeSessionAction(action)
             val state = viewModel.uiState.value
             FlashlightWidgetUpdater.updateAll(this)
             if (!state.needsSession) {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            // 熄灭失败时保留会话与通知，用户可再次关闭，定时倒计时也不会因服务退出而停摆。
-            startAsForeground()
+            // 熄灭失败或仍有时钟 / 闪烁 / 常亮通知时保留会话与通知，用户可再次操作。
             ensureSessionJobs()
             return START_STICKY
         }
@@ -164,12 +168,11 @@ class FlashlightSessionService : Service() {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val stopIntent = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, FlashlightSessionService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val stopIntent = actionIntent(SessionAction.STOP, requestCode = 1)
+        val brightnessDownIntent = actionIntent(SessionAction.BRIGHTNESS_DOWN, requestCode = 2)
+        val brightnessUpIntent = actionIntent(SessionAction.BRIGHTNESS_UP, requestCode = 3)
+        val timerIntent = actionIntent(SessionAction.CYCLE_TIMER, requestCode = 4)
+        val steadyNotification = state.isOn && !state.isBlinking && state.settings.steadyNotification
         val title = when {
             state.isSos -> getString(R.string.session_notification_sos_title)
             state.isStrobe -> if (state.strobeMode == StrobeMode.BEACON) {
@@ -178,6 +181,7 @@ class FlashlightSessionService : Service() {
                 getString(R.string.session_notification_strobe_title)
             }
 
+            steadyNotification -> getString(R.string.session_notification_steady_title)
             state.hasActiveTimer -> getString(R.string.session_notification_timer_title)
             else -> getString(R.string.session_notification_idle_title)
         }
@@ -201,6 +205,26 @@ class FlashlightSessionService : Service() {
             )
 
             state.isStrobe -> getString(R.string.session_notification_strobe_text, frequencyText)
+            steadyNotification && state.hasActiveTimer -> if (state.usesScreenFill) {
+                getString(
+                    R.string.session_notification_fill_and_timer_text,
+                    state.brightnessPercent,
+                    formatRemaining(state.timerRemainingSeconds),
+                )
+            } else {
+                getString(
+                    R.string.session_notification_steady_and_timer_text,
+                    state.brightnessPercent,
+                    formatRemaining(state.timerRemainingSeconds),
+                )
+            }
+
+            steadyNotification -> if (state.usesScreenFill) {
+                getString(R.string.session_notification_fill_text, state.brightnessPercent)
+            } else {
+                getString(R.string.session_notification_steady_text, state.brightnessPercent)
+            }
+
             state.hasActiveTimer -> getString(
                 R.string.session_notification_timer_text,
                 formatRemaining(state.timerRemainingSeconds),
@@ -212,6 +236,7 @@ class FlashlightSessionService : Service() {
             .setSmallIcon(R.drawable.ic_tile_flashlight)
             .setContentTitle(title)
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -219,8 +244,31 @@ class FlashlightSessionService : Service() {
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            // 折叠态只显示前 3 个动作，把“关闭”放在第 3 位；展开后可看到第 4 个“定时”。
+            .addAction(
+                0,
+                getString(R.string.session_notification_brightness_down_action),
+                brightnessDownIntent,
+            )
+            .addAction(
+                0,
+                getString(R.string.session_notification_brightness_up_action),
+                brightnessUpIntent,
+            )
             .addAction(0, getString(R.string.session_notification_stop_action), stopIntent)
+            .addAction(0, getString(R.string.session_notification_timer_action), timerIntent)
             .build()
+    }
+
+    private fun actionIntent(action: SessionAction, requestCode: Int): PendingIntent {
+        val intent = Intent(this, FlashlightSessionService::class.java)
+            .setAction(action.intentAction)
+        return PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun formatRemaining(totalSeconds: Int): String {
@@ -253,7 +301,6 @@ class FlashlightSessionService : Service() {
     }
 
     companion object {
-        const val ACTION_STOP = "com.zenkit.flashlight.action.STOP_SESSION"
         private const val CHANNEL_ID = "flashlight_session"
         private const val NOTIFICATION_ID = 1001
 

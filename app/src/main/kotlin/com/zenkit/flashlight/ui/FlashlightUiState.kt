@@ -106,6 +106,10 @@ data class FlashlightUiState(
     /** 是否有需要持续按节拍驱动硬件的闪烁模式（SOS 或爆闪 / 信标）。 */
     val isBlinking: Boolean get() = isSos || isStrobe
 
-    /** 是否需要前台会话服务持续驱动（SOS / 爆闪闪烁或定时关闭倒计时）。 */
-    val needsSession: Boolean get() = isBlinking || hasActiveTimer
+    /** 常亮（非闪烁）期间是否保持前台常驻通知与快捷动作。 */
+    val keepsSteadyNotification: Boolean
+        get() = isOn && !isBlinking && settings.steadyNotification
+
+    /** 是否需要前台会话服务持续驱动（SOS / 爆闪闪烁、定时关闭倒计时或常亮常驻通知）。 */
+    val needsSession: Boolean get() = isBlinking || hasActiveTimer || keepsSteadyNotification
 }
