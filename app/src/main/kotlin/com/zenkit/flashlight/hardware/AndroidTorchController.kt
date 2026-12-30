@@ -11,8 +11,10 @@ import androidx.annotation.RequiresApi
 /**
  * 基于 CameraManager 的手电筒控制。
  * API 33+ 且硬件支持多档强度时使用 turnOnTorchWithStrengthLevel 调光；
- * 关闭统一使用系统公开的 setTorchMode(false)，不支持多档强度时开启也退回 setTorchMode(true)。
- * 不持有 CameraDevice，也无需 CAMERA 权限；异常统一转为 false / 不回调，由上层提示。
+ * 若机型声明了强度档位却抛出 UnsupportedOperationException / IllegalArgumentException，
+ * 退回 setTorchMode(true) 以默认亮度点亮并返回 [TorchTurnOnResult.FALLBACK]。
+ * 关闭统一使用系统公开的 setTorchMode(false)，不支持多档强度时开启也走 setTorchMode(true)。
+ * 不持有 CameraDevice，也无需 CAMERA 权限；异常统一转为 FAILURE / 不回调，由上层提示。
  */
 class AndroidTorchController(context: Context) : TorchController {
     private val cameraManager: CameraManager? =
@@ -63,21 +65,33 @@ class AndroidTorchController(context: Context) : TorchController {
         runCatching { manager.unregisterTorchCallback(callback) }
     }
 
-    override fun turnOn(level: Int): Boolean {
-        val manager = cameraManager ?: return false
-        val activeTarget = target ?: return false
-        val clamped = if (activeTarget.supportsBrightness) {
-            level.coerceIn(1, activeTarget.maxStrength)
-        } else {
-            1
-        }
-        return runCatching {
-            if (activeTarget.supportsBrightness) {
-                turnOnWithStrength(manager, activeTarget.cameraId, clamped)
+    override fun turnOn(level: Int): TorchTurnOnResult {
+        val manager = cameraManager ?: return TorchTurnOnResult.FAILURE
+        val activeTarget = target ?: return TorchTurnOnResult.FAILURE
+        if (!activeTarget.supportsBrightness) {
+            return if (setTorchEnabled(manager, activeTarget.cameraId, true)) {
+                TorchTurnOnResult.SUCCESS
             } else {
-                manager.setTorchMode(activeTarget.cameraId, true)
+                TorchTurnOnResult.FAILURE
             }
-        }.isSuccess
+        }
+        val clamped = level.coerceIn(1, activeTarget.maxStrength)
+        val directResult = runCatching {
+            turnOnWithStrength(manager, activeTarget.cameraId, clamped)
+        }
+        if (directResult.isFailure) {
+            val error = directResult.exceptionOrNull()
+            if (error !is UnsupportedOperationException && error !is IllegalArgumentException) {
+                return TorchTurnOnResult.FAILURE
+            }
+            // 个别机型声明了强度档位却未实现新接口或拒绝档位：退回默认亮度并标记降级。
+            return if (setTorchEnabled(manager, activeTarget.cameraId, true)) {
+                TorchTurnOnResult.FALLBACK
+            } else {
+                TorchTurnOnResult.FAILURE
+            }
+        }
+        return TorchTurnOnResult.SUCCESS
     }
 
     override fun turnOff(): Boolean {
@@ -85,21 +99,17 @@ class AndroidTorchController(context: Context) : TorchController {
         val activeTarget = target ?: return false
         // Android 官方 CameraManager 只提供 turnOnTorchWithStrengthLevel 调强度，
         // 没有公开的 turnOffTorch；关闭统一走 setTorchMode(id, false)。
-        return runCatching {
-            manager.setTorchMode(activeTarget.cameraId, false)
-        }.isSuccess
+        return setTorchEnabled(manager, activeTarget.cameraId, false)
     }
+
+    private fun setTorchEnabled(manager: CameraManager, cameraId: String, enabled: Boolean): Boolean =
+        runCatching {
+            manager.setTorchMode(cameraId, enabled)
+        }.isSuccess
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun turnOnWithStrength(manager: CameraManager, cameraId: String, level: Int) {
-        try {
-            manager.turnOnTorchWithStrengthLevel(cameraId, level)
-        } catch (_: UnsupportedOperationException) {
-            // 个别机型声明了强度档位却未实现新接口，退回默认亮度。
-            manager.setTorchMode(cameraId, true)
-        } catch (_: IllegalArgumentException) {
-            manager.setTorchMode(cameraId, true)
-        }
+        manager.turnOnTorchWithStrengthLevel(cameraId, level)
     }
 
     private data class TorchTarget(

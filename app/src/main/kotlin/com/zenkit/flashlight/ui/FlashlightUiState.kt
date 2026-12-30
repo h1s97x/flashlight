@@ -18,6 +18,7 @@ enum class FlashlightMessage {
     TORCH_UNAVAILABLE,
     BRIGHTNESS_UNSUPPORTED,
     BRIGHTNESS_FAILED,
+    BRIGHTNESS_FALLBACK,
 }
 
 /** 主界面与设置页共享的单一状态源。 */
@@ -37,6 +38,8 @@ data class FlashlightUiState(
     val sosStep: Int = -1,
     /** 闪光灯是否可用；被相机占用或系统标记不可用时为 false，恢复后回到 true。 */
     val torchAvailable: Boolean = true,
+    /** 硬件多档调光接口不可用，当前以默认亮度点亮且亮度不受档位控制。 */
+    val brightnessFallback: Boolean = false,
     val brightnessLevel: Int = 1,
     /** 屏幕补光模式下的亮度百分比（0..100）。 */
     val screenFillPercent: Int = 100,

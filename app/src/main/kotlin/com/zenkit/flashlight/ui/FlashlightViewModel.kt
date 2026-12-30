@@ -20,6 +20,7 @@ import com.zenkit.flashlight.domain.StrobePattern
 import com.zenkit.flashlight.domain.ThemeMode
 import com.zenkit.flashlight.hardware.TorchController
 import com.zenkit.flashlight.hardware.TorchEvent
+import com.zenkit.flashlight.hardware.TorchTurnOnResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -153,7 +154,7 @@ class FlashlightViewModel(
             persistTorchState()
             return
         }
-        if (controller.turnOn(level)) {
+        if (turnOnHardware(level, reportFallback = false).isSuccess) {
             sosStepIndex = 0
             strobeStepIndex = 0
             _uiState.update {
@@ -170,7 +171,7 @@ class FlashlightViewModel(
             sosStepIndex = 0
             strobeStepIndex = 0
             _uiState.update {
-                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1, brightnessFallback = false)
                     .withTimerCleared()
             }
             showMessage(FlashlightMessage.TURN_ON_FAILED)
@@ -214,7 +215,7 @@ class FlashlightViewModel(
             persistTorchState()
             return
         }
-        if (controller.turnOn(level)) {
+        if (turnOnHardware(level).isSuccess) {
             sosStepIndex = 0
             strobeStepIndex = 0
             _uiState.update {
@@ -232,7 +233,7 @@ class FlashlightViewModel(
             sosStepIndex = 0
             strobeStepIndex = 0
             _uiState.update {
-                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1, brightnessFallback = false)
             }
             persistTorchState()
             showMessage(FlashlightMessage.TURN_ON_FAILED)
@@ -244,7 +245,7 @@ class FlashlightViewModel(
             sosStepIndex = 0
             strobeStepIndex = 0
             _uiState.update {
-                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1, brightnessFallback = false)
                     .withTimerCleared()
             }
             persistTorchState()
@@ -264,7 +265,7 @@ class FlashlightViewModel(
         sosStepIndex = 0
         strobeStepIndex = 0
         _uiState.update {
-            it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+            it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1, brightnessFallback = false)
                 .withTimerCleared()
         }
         persistTorchState()
@@ -370,7 +371,7 @@ class FlashlightViewModel(
         val success = if (state.usesScreenOnly) {
             true
         } else if (step.lit) {
-            controller.turnOn(state.brightnessLevel)
+            turnOnHardware(state.brightnessLevel).isSuccess
         } else {
             controller.turnOff()
         }
@@ -378,7 +379,7 @@ class FlashlightViewModel(
             sosStepIndex = 0
             strobeStepIndex = 0
             _uiState.update {
-                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1, brightnessFallback = false)
                     .withTimerCleared()
             }
             persistTorchState()
@@ -412,7 +413,7 @@ class FlashlightViewModel(
         val success = if (state.usesScreenOnly) {
             true
         } else if (step.lit) {
-            controller.turnOn(state.brightnessLevel)
+            turnOnHardware(state.brightnessLevel).isSuccess
         } else {
             controller.turnOff()
         }
@@ -420,7 +421,7 @@ class FlashlightViewModel(
             sosStepIndex = 0
             strobeStepIndex = 0
             _uiState.update {
-                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1, brightnessFallback = false)
                     .withTimerCleared()
             }
             persistTorchState()
@@ -452,7 +453,7 @@ class FlashlightViewModel(
             if (brightnessPreviewPending) persistTorchState()
             return
         }
-        if (state.isLit && !controller.turnOn(clamped)) {
+        if (state.isLit && !turnOnHardware(clamped).isSuccess) {
             // 切换失败时保留旧档位，避免界面与硬件不一致；若此前拖动已实时改档，则持久化实际档位。
             showMessage(FlashlightMessage.BRIGHTNESS_FAILED)
             if (brightnessPreviewPending) persistTorchState()
@@ -493,7 +494,7 @@ class FlashlightViewModel(
                 if (persist && brightnessPreviewPending) persistTorchState()
                 return
             }
-            if (state.isLit && !controller.turnOn(targetLevel)) {
+            if (state.isLit && !turnOnHardware(targetLevel).isSuccess) {
                 if (reportFailure) {
                     showMessage(FlashlightMessage.BRIGHTNESS_FAILED)
                     if (brightnessPreviewPending) persistTorchState()
@@ -737,7 +738,7 @@ class FlashlightViewModel(
                     return
                 }
             } else if (!enabled && wasScreenOnly && !blinking) {
-                if (!controller.turnOn(state.brightnessLevel)) {
+                if (!turnOnHardware(state.brightnessLevel).isSuccess) {
                     showMessage(FlashlightMessage.TURN_ON_FAILED)
                     return
                 }
@@ -751,6 +752,7 @@ class FlashlightViewModel(
                 settings = newSettings,
                 sosStep = -1,
                 isLit = if (!it.isOn || blinking) false else true,
+                brightnessFallback = if (enabled) false else it.brightnessFallback,
             )
         }
         store.saveSettings(newSettings)
@@ -836,7 +838,7 @@ class FlashlightViewModel(
                         sosStepIndex = 0
                         strobeStepIndex = 0
                         _uiState.update {
-                            it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                            it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1, brightnessFallback = false)
                                 .withTimerCleared()
                         }
                         persistTorchState()
@@ -860,6 +862,7 @@ class FlashlightViewModel(
                         isLit = false,
                         sosStep = -1,
                         torchAvailable = false,
+                        brightnessFallback = false,
                         message = FlashlightMessage.TORCH_UNAVAILABLE,
                         messageId = it.messageId + 1,
                     ).withTimerCleared()
@@ -889,6 +892,24 @@ class FlashlightViewModel(
                 screenFill = state.isOn && state.usesScreenOnly,
             ),
         )
+    }
+
+    /**
+     * 打开硬件手电筒并同步降级状态：接口受限回退到默认亮度时标记 [FlashlightUiState.brightnessFallback]，
+     * 仅在从正常进入降级时提示一次，避免拖动亮度或闪烁期间重复弹出 Snackbar。
+     */
+    private fun turnOnHardware(level: Int, reportFallback: Boolean = true): TorchTurnOnResult {
+        val result = controller.turnOn(level)
+        if (result == TorchTurnOnResult.FAILURE) return result
+        val fallback = result == TorchTurnOnResult.FALLBACK
+        val wasFallback = _uiState.value.brightnessFallback
+        if (wasFallback != fallback) {
+            _uiState.update { it.copy(brightnessFallback = fallback) }
+        }
+        if (fallback && !wasFallback && reportFallback) {
+            showMessage(FlashlightMessage.BRIGHTNESS_FALLBACK)
+        }
+        return result
     }
 
     private fun showMessage(message: FlashlightMessage) {

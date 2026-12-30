@@ -190,6 +190,15 @@ fun HomeScreen(
                         textAlign = TextAlign.Center,
                     )
                 }
+                if (state.brightnessFallback && !state.usesScreenFill) {
+                    Text(
+                        text = stringResource(R.string.stage_brightness_fallback_notice),
+                        modifier = Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (fillActive) contentColor.copy(alpha = 0.72f) else StageBeamWarm,
+                        textAlign = TextAlign.Center,
+                    )
+                }
 
                 if (state.hasFlash && state.capabilities.supportsBrightness) {
                     LightSourceSelector(

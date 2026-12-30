@@ -14,6 +14,20 @@ sealed interface TorchEvent {
     data object Unavailable : TorchEvent
 }
 
+/** 打开手电筒的结果：成功、降级为默认亮度或失败。 */
+enum class TorchTurnOnResult {
+    SUCCESS,
+
+    /** 机型声明支持多档调光但系统接口不可用，已回退并以默认亮度点亮。 */
+    FALLBACK,
+
+    /** 被相机占用、权限受限或其他硬件错误导致未点亮。 */
+    FAILURE,
+    ;
+
+    val isSuccess: Boolean get() = this != FAILURE
+}
+
 /** 手电筒硬件抽象：不申请相机权限，仅使用 CameraManager 的闪光灯控制接口。 */
 interface TorchController {
     val capabilities: TorchCapabilities
@@ -23,8 +37,8 @@ interface TorchController {
 
     fun unbind()
 
-    /** 打开手电筒并请求亮度档位，成功返回 true；失败（被占用、权限受限）返回 false。 */
-    fun turnOn(level: Int): Boolean
+    /** 打开手电筒并请求亮度档位；降级成功返回 FALLBACK，失败（被占用、权限受限）返回 FAILURE。 */
+    fun turnOn(level: Int): TorchTurnOnResult
 
     /** 关闭手电筒，成功返回 true。 */
     fun turnOff(): Boolean

@@ -57,7 +57,7 @@ class BrightnessPresetsTest {
         assertEquals(
             listOf(
                 BrightnessPresetTarget(BrightnessPresetKind.LOW, 0),
-                BrightnessPresetTarget(BrightnessPresetKind.MEDIUM, 50),
+                BrightnessPresetTarget(BrightnessPresetKind.MEDIUM, 73),
                 BrightnessPresetTarget(BrightnessPresetKind.HIGH, 100),
             ),
             BrightnessPresets.targetsFor(supportsBrightness = true, maxLevel = 5),

@@ -187,4 +187,6 @@
     <string name="msg_torch_unavailable">闪光灯暂时不可用，可能被相机占用</string>
     <string name="msg_brightness_unsupported">当前设备不支持调节亮度</string>
     <string name="msg_brightness_failed">亮度调节失败，请重试</string>
+    <string name="msg_brightness_fallback">当前机型调光接口受限，已回退到默认亮度</string>
+    <string name="stage_brightness_fallback_notice">当前机型调光接口受限，已回退到默认亮度</string>
 </resources>

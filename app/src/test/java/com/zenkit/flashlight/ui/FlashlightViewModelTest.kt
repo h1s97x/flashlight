@@ -17,6 +17,7 @@ import com.zenkit.flashlight.domain.ThemeMode
 import com.zenkit.flashlight.hardware.TorchCapabilities
 import com.zenkit.flashlight.hardware.TorchController
 import com.zenkit.flashlight.hardware.TorchEvent
+import com.zenkit.flashlight.hardware.TorchTurnOnResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -42,7 +43,7 @@ class FlashlightViewModelTest {
     ) : TorchController {
         var listener: ((TorchEvent) -> Unit)? = null
         var bound = false
-        var turnOnResult = true
+        var turnOnResult = TorchTurnOnResult.SUCCESS
         var turnOffResult = true
         var hardwareOn = false
         val turnOnLevels = mutableListOf<Int>()
@@ -58,9 +59,9 @@ class FlashlightViewModelTest {
             listener = null
         }
 
-        override fun turnOn(level: Int): Boolean {
+        override fun turnOn(level: Int): TorchTurnOnResult {
             turnOnLevels += level
-            if (turnOnResult) hardwareOn = true
+            if (turnOnResult.isSuccess) hardwareOn = true
             return turnOnResult
         }
 
@@ -260,7 +261,7 @@ class FlashlightViewModelTest {
 
     @Test
     fun `power on failure stays off and reports message`() {
-        val controller = FakeTorchController(capabilities()).apply { turnOnResult = false }
+        val controller = FakeTorchController(capabilities()).apply { turnOnResult = TorchTurnOnResult.FAILURE }
         val store = FakeFlashlightStore()
         val viewModel = FlashlightViewModel(controller, store)
 
@@ -352,7 +353,7 @@ class FlashlightViewModelTest {
     fun `restore failure clears active flag and notifies`() {
         val controller = FakeTorchController(
             capabilities(supportsBrightness = true, maxLevel = 5),
-        ).apply { turnOnResult = false }
+        ).apply { turnOnResult = TorchTurnOnResult.FAILURE }
         val store = FakeFlashlightStore(
             torchState = SavedTorchState(active = true, sos = false, brightnessLevel = 3),
         )
@@ -392,7 +393,7 @@ class FlashlightViewModelTest {
         assertEquals(listOf(1, 3, 5), controller.turnOnLevels)
         assertEquals(5, store.torchState.brightnessLevel)
 
-        controller.turnOnResult = false
+        controller.turnOnResult = TorchTurnOnResult.FAILURE
         viewModel.setBrightness(2)
         val failed = viewModel.uiState.value
         assertEquals(FlashlightMessage.BRIGHTNESS_FAILED, failed.message)
@@ -402,7 +403,7 @@ class FlashlightViewModelTest {
         assertEquals(5, store.torchState.brightnessLevel)
         assertEquals(listOf(1, 3, 5, 2), controller.turnOnLevels)
 
-        controller.turnOnResult = true
+        controller.turnOnResult = TorchTurnOnResult.SUCCESS
         viewModel.setBrightness(5)
         assertEquals(listOf(1, 3, 5, 2), controller.turnOnLevels)
     }
@@ -591,7 +592,7 @@ class FlashlightViewModelTest {
         assertTrue(hardware.isLit)
         assertEquals(listOf(4), controller.turnOnLevels)
         assertTrue(controller.hardwareOn)
-        assertEquals(75, hardware.brightnessPercent)
+        assertEquals(88, hardware.brightnessPercent)
         assertFalse(store.torchState.screenFill)
         assertTrue(store.settings.screenFillEnabled.not())
 
@@ -692,7 +693,7 @@ class FlashlightViewModelTest {
         failViewModel.setScreenFillEnabled(true)
         assertTrue(failViewModel.uiState.value.usesScreenOnly)
         assertFalse(failController.hardwareOn)
-        failController.turnOnResult = false
+        failController.turnOnResult = TorchTurnOnResult.FAILURE
         failViewModel.setScreenFillEnabled(false)
         val turnOnFailed = failViewModel.uiState.value
         assertEquals(FlashlightMessage.TURN_ON_FAILED, turnOnFailed.message)
@@ -700,7 +701,7 @@ class FlashlightViewModelTest {
         assertTrue(turnOnFailed.isOn)
         assertTrue(failStore.settings.screenFillEnabled)
 
-        failController.turnOnResult = true
+        failController.turnOnResult = TorchTurnOnResult.SUCCESS
         failViewModel.setScreenFillEnabled(false)
         assertFalse(failViewModel.uiState.value.usesScreenOnly)
         assertTrue(failController.hardwareOn)
@@ -718,13 +719,13 @@ class FlashlightViewModelTest {
         val viewModel = FlashlightViewModel(controller, store)
         val initial = viewModel.uiState.value
         assertFalse(initial.usesScreenFill)
-        assertEquals(25, initial.brightnessPercent)
-        assertEquals(50, initial.defaultBrightnessPercent)
+        assertEquals(53, initial.brightnessPercent)
+        assertEquals(73, initial.defaultBrightnessPercent)
 
         viewModel.onPowerClick()
         assertEquals(listOf(2), controller.turnOnLevels)
 
-        // 0..100 百分比映射到 1..5 档；相同档位不重复调用硬件。
+        // 0..100 感知百分比映射到 1..5 档；相同档位不重复调用硬件。
         viewModel.setBrightnessPercent(100)
         assertEquals(5, viewModel.uiState.value.brightnessLevel)
         assertEquals(100, viewModel.uiState.value.brightnessPercent)
@@ -732,13 +733,18 @@ class FlashlightViewModelTest {
         assertEquals(5, store.torchState.brightnessLevel)
 
         viewModel.setBrightnessPercent(50)
+        assertEquals(2, viewModel.uiState.value.brightnessLevel)
+        assertEquals(53, viewModel.uiState.value.brightnessPercent)
+        assertEquals(listOf(2, 5, 2), controller.turnOnLevels)
+
+        viewModel.setBrightnessPercent(70)
         assertEquals(3, viewModel.uiState.value.brightnessLevel)
-        assertEquals(50, viewModel.uiState.value.brightnessPercent)
-        assertEquals(listOf(2, 5, 3), controller.turnOnLevels)
+        assertEquals(73, viewModel.uiState.value.brightnessPercent)
+        assertEquals(listOf(2, 5, 2, 3), controller.turnOnLevels)
 
         viewModel.setBrightnessPercent(99)
         assertEquals(5, viewModel.uiState.value.brightnessLevel)
-        assertEquals(listOf(2, 5, 3, 5), controller.turnOnLevels)
+        assertEquals(listOf(2, 5, 2, 3, 5), controller.turnOnLevels)
 
         // 长按最亮。
         viewModel.setBrightnessPercent(30)
@@ -747,15 +753,15 @@ class FlashlightViewModelTest {
         assertEquals(5, viewModel.uiState.value.brightnessLevel)
         assertEquals(100, viewModel.uiState.value.brightnessPercent)
 
-        // 双击回硬件默认档位（3 档 = 50%）。
+        // 双击回硬件默认档位（3 档 = 73%）。
         viewModel.resetBrightnessToDefault()
         assertEquals(3, viewModel.uiState.value.brightnessLevel)
-        assertEquals(50, viewModel.uiState.value.brightnessPercent)
+        assertEquals(73, viewModel.uiState.value.brightnessPercent)
 
         // 音量键基于当前百分比增减后再映射硬件档位。
         viewModel.adjustBrightnessBy(20)
         assertEquals(4, viewModel.uiState.value.brightnessLevel)
-        assertEquals(75, viewModel.uiState.value.brightnessPercent)
+        assertEquals(88, viewModel.uiState.value.brightnessPercent)
         viewModel.adjustBrightnessBy(-100)
         assertEquals(1, viewModel.uiState.value.brightnessLevel)
         assertEquals(0, viewModel.uiState.value.brightnessPercent)
@@ -770,13 +776,13 @@ class FlashlightViewModelTest {
         val store = FakeFlashlightStore()
         val viewModel = FlashlightViewModel(controller, store)
 
-        // 5 档硬件从最低档开始，每次 +5% 都应至少上升一档：25 / 50 / 75 / 100。
+        // 5 档硬件从最低档开始，每次 +5% 都应至少上升一档：53 / 73 / 88 / 100。
         val upPercents = mutableListOf<Int>()
         repeat(4) {
             viewModel.adjustBrightnessBy(5)
             upPercents += viewModel.uiState.value.brightnessPercent
         }
-        assertEquals(listOf(25, 50, 75, 100), upPercents)
+        assertEquals(listOf(53, 73, 88, 100), upPercents)
         assertEquals(5, viewModel.uiState.value.brightnessLevel)
 
         // 已在最亮时继续增大不改变状态，也不会越界。
@@ -790,7 +796,7 @@ class FlashlightViewModelTest {
             viewModel.adjustBrightnessBy(-5)
             downPercents += viewModel.uiState.value.brightnessPercent
         }
-        assertEquals(listOf(75, 50, 25, 0), downPercents)
+        assertEquals(listOf(88, 73, 53, 0), downPercents)
         viewModel.adjustBrightnessBy(-5)
         assertEquals(0, viewModel.uiState.value.brightnessPercent)
         assertEquals(1, viewModel.uiState.value.brightnessLevel)
@@ -829,8 +835,8 @@ class FlashlightViewModelTest {
         assertEquals(1, store.torchSaves)
         assertEquals(listOf(2), controller.turnOnLevels)
 
-        viewModel.previewBrightnessPercent(50)
         viewModel.previewBrightnessPercent(75)
+        viewModel.previewBrightnessPercent(85)
         viewModel.previewBrightnessPercent(100)
         val previewed = viewModel.uiState.value
         assertEquals(5, previewed.brightnessLevel)
@@ -883,11 +889,11 @@ class FlashlightViewModelTest {
         viewModel.onPowerClick()
         assertEquals(1, store.torchSaves)
 
-        viewModel.previewBrightnessPercent(50)
+        viewModel.previewBrightnessPercent(75)
         assertEquals(3, viewModel.uiState.value.brightnessLevel)
         assertEquals(1, store.torchSaves)
 
-        controller.turnOnResult = false
+        controller.turnOnResult = TorchTurnOnResult.FAILURE
         viewModel.previewBrightnessPercent(100)
         assertEquals(3, viewModel.uiState.value.brightnessLevel)
         assertNull(viewModel.uiState.value.message)
@@ -919,7 +925,7 @@ class FlashlightViewModelTest {
 
         viewModel.selectBrightnessPreset(BrightnessPresetKind.MEDIUM)
         assertEquals(3, viewModel.uiState.value.brightnessLevel)
-        assertEquals(50, viewModel.uiState.value.brightnessPercent)
+        assertEquals(73, viewModel.uiState.value.brightnessPercent)
         assertEquals(2, store.torchSaves)
 
         viewModel.selectBrightnessPreset(BrightnessPresetKind.LOW)
@@ -1001,7 +1007,7 @@ class FlashlightViewModelTest {
         val viewModel = FlashlightViewModel(controller, store)
 
         viewModel.setSosEnabled(true)
-        controller.turnOnResult = false
+        controller.turnOnResult = TorchTurnOnResult.FAILURE
         assertEquals(0L, viewModel.performNextSosStep())
         val onFailed = viewModel.uiState.value
         assertFalse(onFailed.isOn)
@@ -1337,14 +1343,14 @@ class FlashlightViewModelTest {
         assertTrue(controller.hardwareOn)
 
         // SOS 点亮期间切换失败：保留旧档位并提示。
-        controller.turnOnResult = false
+        controller.turnOnResult = TorchTurnOnResult.FAILURE
         viewModel.setBrightness(5)
         assertEquals(FlashlightMessage.BRIGHTNESS_FAILED, viewModel.uiState.value.message)
         assertEquals(3, viewModel.uiState.value.brightnessLevel)
         assertEquals(3, store.torchState.brightnessLevel)
         assertTrue(viewModel.uiState.value.isSos)
 
-        controller.turnOnResult = true
+        controller.turnOnResult = TorchTurnOnResult.SUCCESS
         viewModel.setBrightness(5)
         assertEquals(5, controller.turnOnLevels.last())
         assertEquals(5, viewModel.uiState.value.brightnessLevel)
@@ -1767,7 +1773,7 @@ class FlashlightViewModelTest {
 
         // 硬件点亮失败时保持关闭且不设置定时。
         viewModel.executeQuickAction(QuickAction.TurnOff)
-        controller.turnOnResult = false
+        controller.turnOnResult = TorchTurnOnResult.FAILURE
         viewModel.executeQuickAction(QuickAction.SetTimer(5))
         val failed = viewModel.uiState.value
         assertFalse(failed.isOn)
@@ -2024,7 +2030,7 @@ class FlashlightViewModelTest {
         onViewModel.setStrobeEnabled(true)
         onViewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
         assertTrue(onViewModel.uiState.value.hasActiveTimer)
-        onController.turnOnResult = false
+        onController.turnOnResult = TorchTurnOnResult.FAILURE
         assertEquals(0L, onViewModel.performNextStrobeStep())
         val onFailed = onViewModel.uiState.value
         assertFalse(onFailed.isOn)
@@ -2372,12 +2378,12 @@ class FlashlightViewModelTest {
 
         viewModel.executeSessionAction(SessionAction.BRIGHTNESS_UP)
         assertEquals(4, viewModel.uiState.value.brightnessLevel)
-        assertEquals(75, viewModel.uiState.value.brightnessPercent)
+        assertEquals(88, viewModel.uiState.value.brightnessPercent)
         assertEquals(4, store.torchState.brightnessLevel)
 
         viewModel.executeSessionAction(SessionAction.BRIGHTNESS_DOWN)
         assertEquals(3, viewModel.uiState.value.brightnessLevel)
-        assertEquals(50, viewModel.uiState.value.brightnessPercent)
+        assertEquals(73, viewModel.uiState.value.brightnessPercent)
 
         // 定时动作按 关 → 5 → 15 → 30 → 关 循环，每次都持久化截止时间。
         viewModel.executeSessionAction(SessionAction.CYCLE_TIMER)
@@ -2399,11 +2405,11 @@ class FlashlightViewModelTest {
         assertEquals(0L, store.torchState.timerEndsAtMillis)
 
         // 亮度切换失败时保留实际档位并提示。
-        controller.turnOnResult = false
+        controller.turnOnResult = TorchTurnOnResult.FAILURE
         viewModel.executeSessionAction(SessionAction.BRIGHTNESS_UP)
         assertEquals(3, viewModel.uiState.value.brightnessLevel)
         assertEquals(FlashlightMessage.BRIGHTNESS_FAILED, viewModel.uiState.value.message)
-        controller.turnOnResult = true
+        controller.turnOnResult = TorchTurnOnResult.SUCCESS
 
         viewModel.executeSessionAction(SessionAction.STOP)
         val stopped = viewModel.uiState.value
@@ -2448,5 +2454,109 @@ class FlashlightViewModelTest {
         assertFalse(store.torchState.active)
         assertTrue(controller.turnOnLevels.isEmpty())
         assertEquals(0, controller.turnOffCalls)
+    }
+
+    @Test
+    fun `brightness fallback flags degraded hardware and reports once until cleared`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        )
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        assertFalse(viewModel.uiState.value.brightnessFallback)
+        assertNull(viewModel.uiState.value.message)
+
+        controller.turnOnResult = TorchTurnOnResult.FALLBACK
+        viewModel.setBrightnessPercent(100)
+        val entered = viewModel.uiState.value
+        assertTrue(entered.brightnessFallback)
+        assertTrue(entered.isOn)
+        assertTrue(entered.isLit)
+        assertEquals(FlashlightMessage.BRIGHTNESS_FALLBACK, entered.message)
+        val messageId = entered.messageId
+        assertEquals(5, entered.brightnessLevel)
+
+        // 持续处于降级状态时不再重复弹出提示。
+        viewModel.setBrightnessPercent(70)
+        val repeated = viewModel.uiState.value
+        assertTrue(repeated.brightnessFallback)
+        assertEquals(FlashlightMessage.BRIGHTNESS_FALLBACK, repeated.message)
+        assertEquals(messageId, repeated.messageId)
+        assertEquals(3, repeated.brightnessLevel)
+
+        // 恢复多档调光后清除降级标记。
+        controller.turnOnResult = TorchTurnOnResult.SUCCESS
+        viewModel.setBrightnessPercent(100)
+        assertFalse(viewModel.uiState.value.brightnessFallback)
+
+        // 熄灭后再次进入降级会重新提示一次。
+        controller.turnOnResult = TorchTurnOnResult.FALLBACK
+        viewModel.setBrightnessPercent(70)
+        assertTrue(viewModel.uiState.value.brightnessFallback)
+        viewModel.setBrightnessPercent(100)
+        assertEquals(messageId + 1, viewModel.uiState.value.messageId)
+
+        viewModel.onPowerClick()
+        val off = viewModel.uiState.value
+        assertFalse(off.isOn)
+        assertFalse(off.brightnessFallback)
+        assertFalse(controller.hardwareOn)
+    }
+
+    @Test
+    fun `restore from degraded hardware flags fallback without snackbar and source switch clears`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        ).apply { turnOnResult = TorchTurnOnResult.FALLBACK }
+        val store = FakeFlashlightStore(
+            torchState = SavedTorchState(active = true, brightnessLevel = 3),
+        )
+        val viewModel = FlashlightViewModel(controller, store)
+        val restored = viewModel.uiState.value
+        assertTrue(restored.isOn)
+        assertTrue(restored.isLit)
+        assertTrue(restored.brightnessFallback)
+        assertNull(restored.message)
+        assertEquals(listOf(3), controller.turnOnLevels)
+        assertEquals(73, restored.brightnessPercent)
+
+        // 手动切到屏幕补光清除降级标记，切回硬件再次降级时重新标记。
+        viewModel.setScreenFillEnabled(true)
+        assertTrue(viewModel.uiState.value.usesScreenOnly)
+        assertFalse(viewModel.uiState.value.brightnessFallback)
+        assertFalse(controller.hardwareOn)
+
+        viewModel.setScreenFillEnabled(false)
+        assertFalse(viewModel.uiState.value.usesScreenFill)
+        assertTrue(viewModel.uiState.value.brightnessFallback)
+        assertTrue(controller.hardwareOn)
+        assertEquals(FlashlightMessage.BRIGHTNESS_FALLBACK, viewModel.uiState.value.message)
+    }
+
+    @Test
+    fun `blinking steps entering fallback keep blinking and clear flag when stopped`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        ).apply { turnOnResult = TorchTurnOnResult.FALLBACK }
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 3))
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.setSosEnabled(true)
+        assertTrue(viewModel.performNextSosStep() > 0L)
+        val lit = viewModel.uiState.value
+        assertTrue(lit.isOn)
+        assertTrue(lit.isSos)
+        assertTrue(lit.isLit)
+        assertTrue(lit.brightnessFallback)
+        assertEquals(FlashlightMessage.BRIGHTNESS_FALLBACK, lit.message)
+
+        viewModel.setSosEnabled(false)
+        val stopped = viewModel.uiState.value
+        assertFalse(stopped.isOn)
+        assertFalse(stopped.isSos)
+        assertFalse(stopped.isLit)
+        assertFalse(stopped.brightnessFallback)
+        assertFalse(controller.hardwareOn)
     }
 }

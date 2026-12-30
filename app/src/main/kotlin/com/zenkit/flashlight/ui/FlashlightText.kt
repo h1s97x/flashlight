@@ -49,4 +49,5 @@ fun FlashlightMessage.textRes(): Int = when (this) {
     FlashlightMessage.TORCH_UNAVAILABLE -> R.string.msg_torch_unavailable
     FlashlightMessage.BRIGHTNESS_UNSUPPORTED -> R.string.msg_brightness_unsupported
     FlashlightMessage.BRIGHTNESS_FAILED -> R.string.msg_brightness_failed
+    FlashlightMessage.BRIGHTNESS_FALLBACK -> R.string.msg_brightness_fallback
 }

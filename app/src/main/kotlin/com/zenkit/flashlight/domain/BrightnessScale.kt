@@ -1,11 +1,15 @@
 package com.zenkit.flashlight.domain
 
+import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
  * 亮度百分比与硬件档位、屏幕补光亮度的纯逻辑换算。
- * 界面统一使用 0..100 的整数百分比；支持多级调光时映射到 1..maxLevel 的硬件档位，
- * 不支持多级调光时改用屏幕补光并保留百分比。
+ * 界面统一使用 0..100 的整数感知百分比：硬件档位近似线性对应物理强度，
+ * 两者按 gamma 2.2 幂律互换（例如 5 档硬件依次对应 0 / 53 / 73 / 88 / 100），
+ * 让中低档步进在人眼中的差距更均匀；反向映射取感知距离最近的硬件档位（相等时偏向较高档）。
+ * 百分比 0 仍对应硬件 1 档（最低亮度）而非关闭；不支持多级调光时改用屏幕补光并保留百分比。
  */
 object BrightnessScale {
     const val MIN_PERCENT = 0
@@ -13,20 +17,34 @@ object BrightnessScale {
     const val VOLUME_STEP_PERCENT = 5
     const val SCREEN_FILL_STEP_PERCENT = 5
 
+    /** 感知亮度与硬件物理强度之间的 gamma 曲线指数。 */
+    const val PERCEPTUAL_GAMMA = 2.2
+
     fun clampPercent(percent: Int): Int = percent.coerceIn(MIN_PERCENT, MAX_PERCENT)
 
-    /** 把 0..100 的百分比四舍五入映射到 1..maxLevel；maxLevel < 2 时视为单档。 */
+    /** 把 0..100 的感知百分比映射到感知距离最近的 1..maxLevel 硬件档位；maxLevel < 2 时视为单档。 */
     fun hardwareLevelForPercent(percent: Int, maxLevel: Int): Int {
         if (maxLevel < 2) return 1
         val clamped = clampPercent(percent)
-        return 1 + ((clamped * (maxLevel - 1) + 50) / 100)
+        var nearestLevel = 1
+        var nearestDistance = Int.MAX_VALUE
+        for (level in 1..maxLevel) {
+            val distance = abs(percentForHardwareLevel(level, maxLevel) - clamped)
+            if (distance <= nearestDistance) {
+                nearestDistance = distance
+                nearestLevel = level
+            }
+        }
+        return nearestLevel
     }
 
-    /** 把 1..maxLevel 的硬件档位映射回最接近的百分比。 */
+    /** 把 1..maxLevel 的硬件档位按 gamma 2.2 反向映射回 0..100 的感知百分比。 */
     fun percentForHardwareLevel(level: Int, maxLevel: Int): Int {
         if (maxLevel < 2) return if (level >= 1) MAX_PERCENT else MIN_PERCENT
         val clamped = level.coerceIn(1, maxLevel)
-        return (((clamped - 1) * 100 + (maxLevel - 1) / 2) / (maxLevel - 1))
+        val linearStrength = (clamped - 1).toDouble() / (maxLevel - 1)
+        return (MAX_PERCENT * linearStrength.pow(1.0 / PERCEPTUAL_GAMMA))
+            .roundToInt()
             .coerceIn(MIN_PERCENT, MAX_PERCENT)
     }
 
