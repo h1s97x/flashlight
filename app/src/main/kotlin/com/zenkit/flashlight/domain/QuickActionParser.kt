@@ -11,6 +11,7 @@ object QuickActionParser {
     const val ACTION_ON = "com.zenkit.flashlight.action.ON"
     const val ACTION_OFF = "com.zenkit.flashlight.action.OFF"
     const val ACTION_SOS = "com.zenkit.flashlight.action.SOS"
+    const val ACTION_STROBE = "com.zenkit.flashlight.action.STROBE"
     const val ACTION_TIMER = "com.zenkit.flashlight.action.TIMER"
     const val ACTION_BRIGHTNESS = "com.zenkit.flashlight.action.BRIGHTNESS"
     const val ACTION_QUICK = "com.zenkit.flashlight.action.QUICK"
@@ -33,6 +34,7 @@ object QuickActionParser {
         ACTION_ON -> QuickAction.TurnOn
         ACTION_OFF -> QuickAction.TurnOff
         ACTION_SOS, ACTION_WIDGET_SOS -> QuickAction.ToggleSos
+        ACTION_STROBE -> QuickAction.ToggleStrobe
         ACTION_TIMER -> timerAction(timerMinutes)
         ACTION_BRIGHTNESS -> brightnessAction(brightnessPercent)
         ACTION_QUICK -> when (command?.trim()?.lowercase(Locale.ROOT)) {
@@ -40,6 +42,7 @@ object QuickActionParser {
             "on" -> QuickAction.TurnOn
             "off" -> QuickAction.TurnOff
             "sos" -> QuickAction.ToggleSos
+            "strobe" -> QuickAction.ToggleStrobe
             "timer" -> timerAction(timerMinutes)
             "brightness" -> brightnessAction(brightnessPercent)
             else -> null

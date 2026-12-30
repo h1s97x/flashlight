@@ -10,11 +10,15 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.zenkit.flashlight.FlashlightApplication
 import com.zenkit.flashlight.MainActivity
 import com.zenkit.flashlight.R
+import com.zenkit.flashlight.domain.StrobeClock
+import com.zenkit.flashlight.domain.StrobeMode
+import com.zenkit.flashlight.domain.StrobePattern
 import com.zenkit.flashlight.ui.FlashlightUiState
 import com.zenkit.flashlight.widget.FlashlightWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +32,8 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * 手电筒会话前台服务：驱动 [SOS 节奏][com.zenkit.flashlight.domain.SosPattern] 与定时关闭倒计时，
+ * 手电筒会话前台服务：驱动 [SOS 节奏][com.zenkit.flashlight.domain.SosPattern]、
+ * [爆闪 / 信标节奏][com.zenkit.flashlight.domain.StrobePattern] 与定时关闭倒计时，
  * 并显示可一键关闭的常驻通知，使切到后台或锁屏后仍能继续工作。
  *
  * 状态与界面共用同一个 [com.zenkit.flashlight.ui.FlashlightViewModel]；
@@ -36,7 +41,8 @@ import java.util.Locale
  */
 class FlashlightSessionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var sosJob: Job? = null
+    private var blinkJob: Job? = null
+    private var blinkSignature: String? = null
     private var timerJob: Job? = null
 
     private val container get() = (application as FlashlightApplication).container
@@ -84,12 +90,30 @@ class FlashlightSessionService : Service() {
     }
 
     private fun ensureSessionJobs() {
-        if (sosJob?.isActive != true) {
-            sosJob = scope.launch {
-                while (isActive && viewModel.uiState.value.isSos) {
-                    val durationMs = viewModel.performNextSosStep()
+        val state = viewModel.uiState.value
+        val signature = blinkSignatureFor(state)
+        if (signature == null) {
+            blinkJob?.cancel()
+            blinkJob = null
+            blinkSignature = null
+        } else if (blinkSignature != signature || blinkJob?.isActive != true) {
+            blinkJob?.cancel()
+            blinkSignature = signature
+            blinkJob = scope.launch {
+                var previousDeadline = 0L
+                while (isActive) {
+                    val current = viewModel.uiState.value
+                    if (blinkSignatureFor(current) != signature) break
+                    val durationMs = if (current.isSos) {
+                        viewModel.performNextSosStep()
+                    } else {
+                        viewModel.performNextStrobeStep()
+                    }
                     if (durationMs <= 0L) break
-                    delay(durationMs)
+                    val now = SystemClock.uptimeMillis()
+                    val deadline = StrobeClock.nextDeadline(previousDeadline, now, durationMs)
+                    previousDeadline = deadline
+                    delay((deadline - SystemClock.uptimeMillis()).coerceAtLeast(1L))
                 }
                 maybeStopSelf()
             }
@@ -107,6 +131,13 @@ class FlashlightSessionService : Service() {
             }
         }
         refreshNotification()
+    }
+
+    /** 闪烁节奏签名：SOS 速度、爆闪 / 信标模式或频率变化时重启驱动循环。 */
+    private fun blinkSignatureFor(state: FlashlightUiState): String? = when {
+        state.isSos -> "sos:${state.settings.sosSpeed.name}"
+        state.isStrobe -> "strobe:${state.strobeMode.name}:${state.strobeFrequencyTenths}"
+        else -> null
     }
 
     private fun maybeStopSelf() {
@@ -141,19 +172,40 @@ class FlashlightSessionService : Service() {
         )
         val title = when {
             state.isSos -> getString(R.string.session_notification_sos_title)
+            state.isStrobe -> if (state.strobeMode == StrobeMode.BEACON) {
+                getString(R.string.session_notification_beacon_title)
+            } else {
+                getString(R.string.session_notification_strobe_title)
+            }
+
             state.hasActiveTimer -> getString(R.string.session_notification_timer_title)
             else -> getString(R.string.session_notification_idle_title)
         }
+        val frequencyText = StrobePattern.formatHz(state.strobeFrequencyTenths)
         val text = when {
             state.isSos && state.hasActiveTimer -> getString(
                 R.string.session_notification_sos_and_timer_text,
                 formatRemaining(state.timerRemainingSeconds),
             )
+
             state.isSos -> getString(R.string.session_notification_sos_text)
+            state.isStrobe && state.hasActiveTimer -> getString(
+                R.string.session_notification_blink_and_timer_text,
+                frequencyText,
+                formatRemaining(state.timerRemainingSeconds),
+            )
+
+            state.isStrobe && state.strobeMode == StrobeMode.BEACON -> getString(
+                R.string.session_notification_beacon_text,
+                frequencyText,
+            )
+
+            state.isStrobe -> getString(R.string.session_notification_strobe_text, frequencyText)
             state.hasActiveTimer -> getString(
                 R.string.session_notification_timer_text,
                 formatRemaining(state.timerRemainingSeconds),
             )
+
             else -> getString(R.string.session_notification_idle_text)
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -192,7 +244,8 @@ class FlashlightSessionService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        sosJob = null
+        blinkJob = null
+        blinkSignature = null
         timerJob = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         FlashlightWidgetUpdater.updateAll(this)
@@ -205,7 +258,7 @@ class FlashlightSessionService : Service() {
         private const val NOTIFICATION_ID = 1001
 
         /**
-         * 按当前状态同步会话服务：SOS / 定时运行中则拉起前台服务，否则停止。
+         * 按当前状态同步会话服务：SOS / 爆闪 / 定时运行中则拉起前台服务，否则停止。
          * 外部快捷入口等后台场景可能受前台服务启动限制，这里吞掉启动异常避免崩溃。
          */
         fun sync(context: Context, state: FlashlightUiState) {

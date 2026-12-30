@@ -5,6 +5,8 @@ enum class WidgetState {
     OFF,
     ON,
     SOS,
+    STROBE,
+    BEACON,
     UNAVAILABLE,
 }
 
@@ -24,9 +26,12 @@ object WidgetStateMapper {
         torchAvailable: Boolean,
         isOn: Boolean,
         isSos: Boolean,
+        isStrobe: Boolean = false,
+        strobeMode: StrobeMode = StrobeMode.STROBE,
     ): WidgetState = when {
         !hasFlash || !torchAvailable -> WidgetState.UNAVAILABLE
         isSos && isOn -> WidgetState.SOS
+        isStrobe && isOn -> if (strobeMode == StrobeMode.BEACON) WidgetState.BEACON else WidgetState.STROBE
         isOn -> WidgetState.ON
         else -> WidgetState.OFF
     }

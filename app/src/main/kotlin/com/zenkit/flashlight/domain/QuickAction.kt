@@ -14,6 +14,9 @@ sealed interface QuickAction {
     /** 切换 SOS 求救闪烁。 */
     data object ToggleSos : QuickAction
 
+    /** 切换爆闪 / 信标闪烁（沿用当前模式与频率）。 */
+    data object ToggleStrobe : QuickAction
+
     /** 设置自动关闭定时（分钟），0 表示取消定时。 */
     data class SetTimer(val minutes: Int) : QuickAction
 

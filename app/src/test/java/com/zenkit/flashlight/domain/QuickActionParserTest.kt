@@ -11,6 +11,7 @@ class QuickActionParserTest {
         assertEquals(QuickAction.TurnOn, QuickActionParser.parse(QuickActionParser.ACTION_ON))
         assertEquals(QuickAction.TurnOff, QuickActionParser.parse(QuickActionParser.ACTION_OFF))
         assertEquals(QuickAction.ToggleSos, QuickActionParser.parse(QuickActionParser.ACTION_SOS))
+        assertEquals(QuickAction.ToggleStrobe, QuickActionParser.parse(QuickActionParser.ACTION_STROBE))
         assertEquals(QuickAction.Toggle, QuickActionParser.parse(QuickActionParser.ACTION_WIDGET_TOGGLE))
         assertEquals(QuickAction.ToggleSos, QuickActionParser.parse(QuickActionParser.ACTION_WIDGET_SOS))
     }
@@ -32,6 +33,10 @@ class QuickActionParserTest {
         assertEquals(
             QuickAction.ToggleSos,
             QuickActionParser.parse(QuickActionParser.ACTION_QUICK, command = "Sos"),
+        )
+        assertEquals(
+            QuickAction.ToggleStrobe,
+            QuickActionParser.parse(QuickActionParser.ACTION_QUICK, command = " STROBE "),
         )
         assertEquals(
             QuickAction.SetTimer(15),
@@ -83,7 +88,7 @@ class QuickActionParserTest {
         assertNull(QuickActionParser.parse(null))
         assertNull(QuickActionParser.parse("com.zenkit.flashlight.action.UNKNOWN"))
         assertNull(QuickActionParser.parse(QuickActionParser.ACTION_QUICK))
-        assertNull(QuickActionParser.parse(QuickActionParser.ACTION_QUICK, command = "strobe"))
+        assertNull(QuickActionParser.parse(QuickActionParser.ACTION_QUICK, command = "beacon"))
         assertNull(QuickActionParser.parse(QuickActionParser.ACTION_TIMER.replace("TIMER", "timer")))
     }
 }

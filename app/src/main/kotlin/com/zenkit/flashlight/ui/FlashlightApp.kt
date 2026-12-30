@@ -124,30 +124,42 @@ private fun FlashlightContent(
         }
     }
 
-    // SOS 与定时关闭由前台服务驱动：进入设置页、切到后台或锁屏时都能继续运行。
+    // SOS / 爆闪与定时关闭由前台服务驱动：进入设置页、切到后台或锁屏时都能继续运行。
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { /* 拒绝通知权限时仍启动服务，SOS / 定时在系统任务管理器中可见 */ }
-    LaunchedEffect(state.needsSession, state.isSos, state.hasActiveTimer) {
-        if (state.needsSession) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
+    ) { /* 拒绝通知权限时仍启动服务，SOS / 爆闪 / 定时在系统任务管理器中可见 */ }
+    // 通知权限只在会话开始需要时申请一次，避免运行中切换爆闪频率反复弹权限请求。
+    LaunchedEffect(state.needsSession) {
+        if (state.needsSession &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+    LaunchedEffect(
+        state.needsSession,
+        state.isSos,
+        state.isStrobe,
+        state.hasActiveTimer,
+        state.strobeMode,
+        state.strobeFrequencyTenths,
+        state.settings.sosSpeed,
+    ) {
         FlashlightSessionService.sync(context, state)
     }
 
-    // 照明状态变化时同步桌面小组件（SOS 点亮 / 熄灭间隔不触发刷新）。
+    // 照明状态变化时同步桌面小组件（SOS / 爆闪点亮与熄灭间隔不触发刷新）。
     val widgetState = WidgetStateMapper.stateFor(
         hasFlash = state.hasFlash,
         torchAvailable = state.torchAvailable,
         isOn = state.isOn,
         isSos = state.isSos,
+        isStrobe = state.isStrobe,
+        strobeMode = state.strobeMode,
     )
     LaunchedEffect(widgetState) {
         FlashlightWidgetUpdater.updateAll(context)
@@ -169,7 +181,7 @@ private fun FlashlightContent(
         FlashlightBackground(
             active = state.isOn,
             lit = state.isLit,
-            isSos = state.isSos,
+            isSos = state.isBlinking,
             modifier = Modifier.matchParentSize(),
         )
         AnimatedContent(
@@ -194,6 +206,9 @@ private fun FlashlightContent(
                     state = state,
                     onPowerClick = viewModel::onPowerClick,
                     onSosEnabledChange = viewModel::setSosEnabled,
+                    onStrobeEnabledChange = viewModel::setStrobeEnabled,
+                    onStrobeModeChange = viewModel::setStrobeMode,
+                    onStrobeFrequencyStep = viewModel::adjustStrobeFrequency,
                     onBrightnessPreview = viewModel::previewBrightnessPercent,
                     onBrightnessCommit = viewModel::commitBrightnessPercent,
                     onBrightnessPreset = viewModel::selectBrightnessPreset,

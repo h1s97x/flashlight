@@ -6,6 +6,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.zenkit.flashlight.FlashlightApplication
 import com.zenkit.flashlight.R
+import com.zenkit.flashlight.domain.StrobeMode
 import com.zenkit.flashlight.service.FlashlightSessionService
 import com.zenkit.flashlight.ui.FlashlightUiState
 import com.zenkit.flashlight.widget.FlashlightWidgetUpdater
@@ -67,6 +68,8 @@ class FlashlightTileService : TileService() {
                 when {
                     unavailable -> R.string.tile_subtitle_unavailable
                     state.isSos -> R.string.tile_subtitle_sos
+                    state.isStrobe && state.strobeMode == StrobeMode.BEACON -> R.string.tile_subtitle_beacon
+                    state.isStrobe -> R.string.tile_subtitle_strobe
                     state.isOn -> R.string.tile_subtitle_on
                     else -> R.string.tile_subtitle_off
                 },

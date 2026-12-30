@@ -12,6 +12,8 @@ import com.zenkit.flashlight.domain.QuickAction
 import com.zenkit.flashlight.domain.SavedTorchState
 import com.zenkit.flashlight.domain.SosPattern
 import com.zenkit.flashlight.domain.SosSpeed
+import com.zenkit.flashlight.domain.StrobeMode
+import com.zenkit.flashlight.domain.StrobePattern
 import com.zenkit.flashlight.domain.ThemeMode
 import com.zenkit.flashlight.hardware.TorchController
 import com.zenkit.flashlight.hardware.TorchEvent
@@ -22,7 +24,7 @@ import kotlinx.coroutines.flow.update
 
 /**
  * 手电筒状态机：纯同步逻辑，不依赖协程与 Android 框架，可在 JVM 单测里逐步驱动。
- * SOS 的延时由 Compose 侧按 [performNextSosStep] 返回的时长调度。
+ * SOS / 爆闪与信标的延时由服务侧按 [performNextSosStep] / [performNextStrobeStep] 返回的时长调度。
  */
 class FlashlightViewModel(
     private val controller: TorchController,
@@ -31,6 +33,7 @@ class FlashlightViewModel(
 ) : ViewModel() {
     private val capabilities = controller.capabilities
     private var sosStepIndex = 0
+    private var strobeStepIndex = 0
     private var brightnessPreviewPending = false
     private val initialSavedState = store.loadTorchState()
     private val initialClockMillis = clock()
@@ -54,7 +57,7 @@ class FlashlightViewModel(
             } else {
                 restore(saved)
             }
-        } else if (saved.active || saved.sos) {
+        } else if (saved.active || saved.sos || saved.strobe) {
             // 无闪光灯设备上不保留过期的“开启”快照。
             store.saveTorchState(SavedTorchState(brightnessLevel = 1))
         }
@@ -78,9 +81,18 @@ class FlashlightViewModel(
         } else {
             0
         }
+        val settings = store.loadSettings()
+        val restoredStrobe = saved.active && !timerExpired && saved.strobe && !saved.sos
+        val strobeMode = if (restoredStrobe) saved.strobeMode else settings.strobeMode
+        val strobeFrequency = StrobePattern.snap(
+            if (restoredStrobe) saved.strobeFrequencyTenths else settings.strobeFrequencyTenths,
+            strobeMode,
+        )
         return FlashlightUiState(
             capabilities = capabilities,
-            settings = store.loadSettings(),
+            settings = settings,
+            strobeMode = strobeMode,
+            strobeFrequencyTenths = strobeFrequency,
             torchAvailable = capabilities.hasFlash,
             brightnessLevel = initialLevel,
             screenFillPercent = initialFillPercent,
@@ -101,30 +113,67 @@ class FlashlightViewModel(
         val level = _uiState.value.brightnessLevel
         if (saved.sos) {
             sosStepIndex = 0
-            _uiState.update { it.copy(isOn = true, isSos = true, isLit = false, sosStep = -1, brightnessLevel = level) }
+            strobeStepIndex = 0
+            _uiState.update {
+                it.copy(isOn = true, isSos = true, isStrobe = false, isLit = false, sosStep = -1, brightnessLevel = level)
+            }
+            persistTorchState()
+            return
+        }
+        if (saved.strobe) {
+            val mode = saved.strobeMode
+            val frequency = StrobePattern.snap(saved.strobeFrequencyTenths, mode)
+            sosStepIndex = 0
+            strobeStepIndex = 0
+            _uiState.update {
+                it.copy(
+                    isOn = true,
+                    isSos = false,
+                    isStrobe = true,
+                    isLit = false,
+                    sosStep = -1,
+                    strobeMode = mode,
+                    strobeFrequencyTenths = frequency,
+                    brightnessLevel = level,
+                )
+            }
             persistTorchState()
             return
         }
         if (controller.turnOn(level)) {
-            _uiState.update { it.copy(isOn = true, isSos = false, isLit = true, sosStep = -1, torchAvailable = true) }
-        } else {
+            sosStepIndex = 0
+            strobeStepIndex = 0
             _uiState.update {
-                it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1).withTimerCleared()
+                it.copy(
+                    isOn = true,
+                    isSos = false,
+                    isStrobe = false,
+                    isLit = true,
+                    sosStep = -1,
+                    torchAvailable = true,
+                )
+            }
+        } else {
+            sosStepIndex = 0
+            strobeStepIndex = 0
+            _uiState.update {
+                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                    .withTimerCleared()
             }
             showMessage(FlashlightMessage.TURN_ON_FAILED)
         }
         persistTorchState()
     }
 
-    /** 主按钮：在关闭 / 常亮之间切换；SOS 运行中点击会整体关闭。 */
+    /** 主按钮：在关闭 / 常亮之间切换；SOS 或爆闪运行中点击会整体关闭。 */
     fun onPowerClick() {
         val state = _uiState.value
         if (!state.hasFlash) {
             showMessage(FlashlightMessage.NO_FLASH)
             return
         }
-        if (state.isSos) {
-            stopSos()
+        if (state.isBlinking) {
+            stopBlinking()
             return
         }
         if (state.isOn) {
@@ -142,10 +191,24 @@ class FlashlightViewModel(
         val level = _uiState.value.brightnessLevel
         if (controller.turnOn(level)) {
             sosStepIndex = 0
-            _uiState.update { it.copy(isOn = true, isSos = false, isLit = true, sosStep = -1, torchAvailable = true) }
+            strobeStepIndex = 0
+            _uiState.update {
+                it.copy(
+                    isOn = true,
+                    isSos = false,
+                    isStrobe = false,
+                    isLit = true,
+                    sosStep = -1,
+                    torchAvailable = true,
+                )
+            }
             persistTorchState()
         } else {
-            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1) }
+            sosStepIndex = 0
+            strobeStepIndex = 0
+            _uiState.update {
+                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+            }
             persistTorchState()
             showMessage(FlashlightMessage.TURN_ON_FAILED)
         }
@@ -154,7 +217,11 @@ class FlashlightViewModel(
     private fun turnOffSteady() {
         if (controller.turnOff()) {
             sosStepIndex = 0
-            _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1).withTimerCleared() }
+            strobeStepIndex = 0
+            _uiState.update {
+                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                    .withTimerCleared()
+            }
             persistTorchState()
         } else {
             // 无法确认熄灭时保持开启态，让界面与硬件一致。
@@ -162,14 +229,19 @@ class FlashlightViewModel(
         }
     }
 
-    private fun stopSos() {
+    /** 停止 SOS / 爆闪闪烁并关闭照明；无法确认熄灭时保留原状态并提示。 */
+    private fun stopBlinking() {
         if (!controller.turnOff()) {
-            // 与常亮关闭失败保持一致：不谎报已关闭，保留 SOS 让下一步继续尝试熄灭并提示。
+            // 与常亮关闭失败保持一致：不谎报已关闭，保留闪烁状态让下一步继续尝试熄灭并提示。
             showMessage(FlashlightMessage.TURN_OFF_FAILED)
             return
         }
         sosStepIndex = 0
-        _uiState.update { it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1).withTimerCleared() }
+        strobeStepIndex = 0
+        _uiState.update {
+            it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                .withTimerCleared()
+        }
         persistTorchState()
     }
 
@@ -187,12 +259,80 @@ class FlashlightViewModel(
                 return
             }
             sosStepIndex = 0
-            _uiState.update { it.copy(isOn = true, isSos = true, isLit = false, sosStep = -1) }
+            strobeStepIndex = 0
+            _uiState.update {
+                it.copy(isOn = true, isSos = true, isStrobe = false, isLit = false, sosStep = -1)
+            }
             persistTorchState()
         } else {
             if (!state.isSos) return
-            stopSos()
+            stopBlinking()
         }
+    }
+
+    /** 开关爆闪 / 信标模式；开启时沿用当前模式与频率，由 [performNextStrobeStep] 驱动节奏。 */
+    fun setStrobeEnabled(enabled: Boolean) {
+        val state = _uiState.value
+        if (!state.hasFlash) {
+            if (enabled) showMessage(FlashlightMessage.NO_FLASH)
+            return
+        }
+        if (enabled) {
+            if (state.isStrobe) return
+            if (!state.torchAvailable) {
+                showMessage(FlashlightMessage.TORCH_UNAVAILABLE)
+                return
+            }
+            sosStepIndex = 0
+            strobeStepIndex = 0
+            _uiState.update {
+                it.copy(isOn = true, isSos = false, isStrobe = true, isLit = false, sosStep = -1)
+            }
+            persistTorchState()
+        } else {
+            if (!state.isStrobe) return
+            stopBlinking()
+        }
+    }
+
+    /** 切换爆闪 / 信标模式；频率按新模式范围吸附，运行中立即按新模式重启节奏。 */
+    fun setStrobeMode(mode: StrobeMode) {
+        val state = _uiState.value
+        if (state.strobeMode == mode && state.settings.strobeMode == mode) return
+        val frequency = StrobePattern.snap(state.strobeFrequencyTenths, mode)
+        strobeStepIndex = 0
+        _uiState.update {
+            it.copy(
+                strobeMode = mode,
+                strobeFrequencyTenths = frequency,
+                settings = it.settings.copy(strobeMode = mode, strobeFrequencyTenths = frequency),
+            )
+        }
+        store.saveSettings(_uiState.value.settings)
+        if (_uiState.value.isStrobe) persistTorchState()
+    }
+
+    /** 按当前模式的步进档位调整爆闪 / 信标频率；运行中立即生效并写入快照。 */
+    fun adjustStrobeFrequency(deltaSteps: Int) {
+        if (deltaSteps == 0) return
+        val state = _uiState.value
+        val target = StrobePattern.adjust(state.strobeFrequencyTenths, state.strobeMode, deltaSteps)
+        val frequencyChanged = target != state.strobeFrequencyTenths
+        val settingsChanged = state.settings.strobeMode != state.strobeMode ||
+            state.settings.strobeFrequencyTenths != target
+        if (!frequencyChanged && !settingsChanged) return
+        if (frequencyChanged) strobeStepIndex = 0
+        _uiState.update {
+            it.copy(
+                strobeFrequencyTenths = target,
+                settings = it.settings.copy(
+                    strobeMode = it.strobeMode,
+                    strobeFrequencyTenths = target,
+                ),
+            )
+        }
+        store.saveSettings(_uiState.value.settings)
+        if (_uiState.value.isStrobe) persistTorchState()
     }
 
     /**
@@ -213,8 +353,10 @@ class FlashlightViewModel(
         }
         if (!success) {
             sosStepIndex = 0
+            strobeStepIndex = 0
             _uiState.update {
-                it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1).withTimerCleared()
+                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                    .withTimerCleared()
             }
             persistTorchState()
             showMessage(
@@ -223,6 +365,40 @@ class FlashlightViewModel(
             return 0L
         }
         _uiState.update { it.copy(isLit = step.lit, sosStep = stepIndex, torchAvailable = true) }
+        return step.durationMs
+    }
+
+    /**
+     * 执行爆闪 / 信标节奏的下一步并返回该步应保持的毫秒数；
+     * 未处于爆闪 / 信标或执行失败时返回 0 并终止闪烁。
+     */
+    fun performNextStrobeStep(): Long {
+        val state = _uiState.value
+        if (!state.isStrobe) return 0L
+        val steps = StrobePattern.steps(state.strobeMode, state.strobeFrequencyTenths)
+        val stepIndex = strobeStepIndex % steps.size
+        val step = steps[stepIndex]
+        strobeStepIndex = (strobeStepIndex + 1) % steps.size
+
+        val success = if (step.lit) {
+            controller.turnOn(state.brightnessLevel)
+        } else {
+            controller.turnOff()
+        }
+        if (!success) {
+            sosStepIndex = 0
+            strobeStepIndex = 0
+            _uiState.update {
+                it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                    .withTimerCleared()
+            }
+            persistTorchState()
+            showMessage(
+                if (step.lit) FlashlightMessage.TURN_ON_FAILED else FlashlightMessage.TURN_OFF_FAILED,
+            )
+            return 0L
+        }
+        _uiState.update { it.copy(isLit = step.lit, torchAvailable = true) }
         return step.durationMs
     }
 
@@ -412,17 +588,17 @@ class FlashlightViewModel(
             return
         }
         // 到点自动关闭当前照明；即使关闭失败也清空定时，避免每秒重复触发。
-        if (state.isSos) stopSos() else turnOffSteady()
+        if (state.isBlinking) stopBlinking() else turnOffSteady()
         _uiState.update { it.withTimerCleared() }
         persistTorchState()
     }
 
-    /** 通知栏“关闭”动作：停止 SOS 或关闭常亮，并清理定时。 */
+    /** 通知栏“关闭”动作：停止 SOS / 爆闪或关闭常亮，并清理定时。 */
     fun stopActiveLight() {
         val state = _uiState.value
         if (!state.hasFlash) return
         when {
-            state.isSos -> stopSos()
+            state.isBlinking -> stopBlinking()
             state.isOn -> turnOffSteady()
             else -> {
                 if (state.timerTotalSeconds != 0 || state.timerRemainingSeconds != 0) {
@@ -446,7 +622,7 @@ class FlashlightViewModel(
             QuickAction.Toggle -> onPowerClick()
             QuickAction.TurnOn -> {
                 val state = _uiState.value
-                if (state.isSos && !stopCurrentForSwitch()) return
+                if (state.isBlinking && !stopCurrentForSwitch()) return
                 val current = _uiState.value
                 when {
                     current.isOn -> Unit
@@ -457,16 +633,17 @@ class FlashlightViewModel(
 
             QuickAction.TurnOff -> stopActiveLight()
             QuickAction.ToggleSos -> setSosEnabled(!_uiState.value.isSos)
+            QuickAction.ToggleStrobe -> setStrobeEnabled(!_uiState.value.isStrobe)
             is QuickAction.SetTimer -> executeTimerAction(action.minutes)
             is QuickAction.SetBrightnessPercent -> setBrightnessPercent(action.percent)
         }
     }
 
-    /** 从其它模式切换到常亮前先熄灭当前模式；关闭失败时保留原状态并返回 false。 */
+    /** 从闪烁模式切换到常亮前先关闭当前模式；关闭失败时保留原状态并返回 false。 */
     private fun stopCurrentForSwitch(): Boolean {
         val state = _uiState.value
-        if (state.isSos) stopSos()
-        return !_uiState.value.isSos
+        if (state.isBlinking) stopBlinking()
+        return !_uiState.value.isBlinking
     }
 
     private fun executeTimerAction(minutes: Int) {
@@ -508,12 +685,12 @@ class FlashlightViewModel(
 
     /**
      * Activity 进入后台（且非配置变更）时调用：
-     * SOS 由前台服务继续驱动；只有开启“离开应用时自动关闭”时才会熄灭常亮或停止 SOS。
+     * SOS / 爆闪由前台服务继续驱动；只有开启“离开应用时自动关闭”时才会熄灭常亮或停止闪烁。
      */
     fun onAppBackgrounded() {
         val state = _uiState.value
         if (state.isOn && state.settings.autoOffOnExit) {
-            if (state.isSos) stopSos() else turnOffSteady()
+            if (state.isBlinking) stopBlinking() else turnOffSteady()
         }
     }
 
@@ -528,12 +705,21 @@ class FlashlightViewModel(
         if (!state.hasFlash) return
         when (event) {
             is TorchEvent.ModeChanged -> {
-                // SOS 自身会高频开关灯，回调中的开关变化不代表外部操作。
-                if (state.isSos) return
+                // SOS / 爆闪自身会高频开关灯，回调中的开关变化不代表外部操作。
+                if (state.isBlinking) return
                 if (event.enabled) {
                     if (!state.isOn) {
+                        sosStepIndex = 0
+                        strobeStepIndex = 0
                         _uiState.update {
-                            it.copy(isOn = true, isSos = false, isLit = true, sosStep = -1, torchAvailable = true)
+                            it.copy(
+                                isOn = true,
+                                isSos = false,
+                                isStrobe = false,
+                                isLit = true,
+                                sosStep = -1,
+                                torchAvailable = true,
+                            )
                         }
                         persistTorchState()
                     } else {
@@ -541,8 +727,11 @@ class FlashlightViewModel(
                     }
                 } else {
                     if (state.isOn) {
+                        sosStepIndex = 0
+                        strobeStepIndex = 0
                         _uiState.update {
-                            it.copy(isOn = false, isSos = false, isLit = false, sosStep = -1).withTimerCleared()
+                            it.copy(isOn = false, isSos = false, isStrobe = false, isLit = false, sosStep = -1)
+                                .withTimerCleared()
                         }
                         persistTorchState()
                     } else if (!state.torchAvailable) {
@@ -553,13 +742,15 @@ class FlashlightViewModel(
             }
 
             TorchEvent.Unavailable -> {
-                val wasActive = state.isOn || state.isSos
+                val wasActive = state.isOn || state.isSos || state.isStrobe
                 if (!state.torchAvailable && !wasActive) return
                 sosStepIndex = 0
+                strobeStepIndex = 0
                 _uiState.update {
                     it.copy(
                         isOn = false,
                         isSos = false,
+                        isStrobe = false,
                         isLit = false,
                         sosStep = -1,
                         torchAvailable = false,
@@ -576,14 +767,19 @@ class FlashlightViewModel(
         brightnessPreviewPending = false
         val state = _uiState.value
         val timerActive = state.isOn && state.timerTotalSeconds > 0 && state.timerEndsAtMillis > 0L
+        val sosActive = state.isOn && state.isSos && !state.isStrobe
+        val strobeActive = state.isOn && state.isStrobe && !state.isSos
         store.saveTorchState(
             SavedTorchState(
                 active = state.isOn,
-                sos = state.isSos,
+                sos = sosActive,
                 brightnessLevel = state.brightnessLevel,
                 timerTotalSeconds = if (timerActive) state.timerTotalSeconds else 0,
                 timerEndsAtMillis = if (timerActive) state.timerEndsAtMillis else 0L,
                 screenFillPercent = state.screenFillPercent,
+                strobe = strobeActive,
+                strobeMode = state.strobeMode,
+                strobeFrequencyTenths = StrobePattern.snap(state.strobeFrequencyTenths, state.strobeMode),
             ),
         )
     }

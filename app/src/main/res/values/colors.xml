@@ -4,5 +4,7 @@
     <color name="widget_text">#FFFFFFFF</color>
     <color name="widget_text_active">#FFFFE2B8</color>
     <color name="widget_text_sos">#FFFFB4AC</color>
+    <color name="widget_text_strobe">#FFFFC58A</color>
+    <color name="widget_text_beacon">#FFFFE08A</color>
     <color name="widget_text_unavailable">#99BBBBBB</color>
 </resources>

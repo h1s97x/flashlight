@@ -6,7 +6,7 @@
         android:name="android.hardware.camera.flash"
         android:required="false" />
 
-    <!-- 后台 / 锁屏保持 SOS 与定时关闭：会话前台服务 + 可选的通知权限（Android 13+） -->
+    <!-- 后台 / 锁屏保持 SOS、爆闪 / 信标与定时关闭：会话前台服务 + 可选的通知权限（Android 13+） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -48,6 +48,7 @@
                 <action android:name="com.zenkit.flashlight.action.ON" />
                 <action android:name="com.zenkit.flashlight.action.OFF" />
                 <action android:name="com.zenkit.flashlight.action.SOS" />
+                <action android:name="com.zenkit.flashlight.action.STROBE" />
                 <action android:name="com.zenkit.flashlight.action.TIMER" />
                 <action android:name="com.zenkit.flashlight.action.BRIGHTNESS" />
                 <action android:name="com.zenkit.flashlight.action.QUICK" />
@@ -79,7 +80,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="SOS blinking and auto-off timer for the flashlight" />
+                android:value="SOS blinking, strobe/beacon flashing and auto-off timer for the flashlight" />
         </service>
 
         <service

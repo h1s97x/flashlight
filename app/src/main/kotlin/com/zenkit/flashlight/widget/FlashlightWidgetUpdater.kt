@@ -38,6 +38,8 @@ object FlashlightWidgetUpdater {
                 torchAvailable = state.torchAvailable,
                 isOn = state.isOn,
                 isSos = state.isSos,
+                isStrobe = state.isStrobe,
+                strobeMode = state.strobeMode,
             )
         }
         ids.forEach { id ->
@@ -64,7 +66,10 @@ object FlashlightWidgetUpdater {
         )
         val toggleIntent = QuickActionParser.ACTION_WIDGET_TOGGLE
         val toggleClick = actionPendingIntent(context, widgetId * 10 + REQUEST_TOGGLE, toggleIntent)
-        val active = state == WidgetState.ON || state == WidgetState.SOS
+        val active = state == WidgetState.ON ||
+            state == WidgetState.SOS ||
+            state == WidgetState.STROBE ||
+            state == WidgetState.BEACON
         views.setInt(
             R.id.widget_root,
             "setBackgroundResource",
@@ -101,6 +106,8 @@ object FlashlightWidgetUpdater {
         WidgetState.OFF -> R.string.widget_state_off
         WidgetState.ON -> R.string.widget_state_on
         WidgetState.SOS -> R.string.widget_state_sos
+        WidgetState.STROBE -> R.string.widget_state_strobe
+        WidgetState.BEACON -> R.string.widget_state_beacon
         WidgetState.UNAVAILABLE -> R.string.widget_state_unavailable
     }
 
@@ -108,6 +115,8 @@ object FlashlightWidgetUpdater {
         WidgetState.OFF -> R.color.widget_text
         WidgetState.ON -> R.color.widget_text_active
         WidgetState.SOS -> R.color.widget_text_sos
+        WidgetState.STROBE -> R.color.widget_text_strobe
+        WidgetState.BEACON -> R.color.widget_text_beacon
         WidgetState.UNAVAILABLE -> R.color.widget_text_unavailable
     }
 }

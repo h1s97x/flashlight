@@ -3,6 +3,7 @@ package com.zenkit.flashlight.data
 import com.zenkit.flashlight.domain.FlashlightSettings
 import com.zenkit.flashlight.domain.SavedTorchState
 import com.zenkit.flashlight.domain.SosSpeed
+import com.zenkit.flashlight.domain.StrobeMode
 import com.zenkit.flashlight.domain.ThemeMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -140,6 +141,185 @@ class FlashlightStateCodecTest {
             val state = FlashlightStateCodec.decodeTorchState(raw)
             assertEquals(0, state.timerTotalSeconds, "raw=$raw")
             assertEquals(0L, state.timerEndsAtMillis, "raw=$raw")
+        }
+    }
+
+    @Test
+    fun `strobe settings stay optional and snap frequency`() {
+        // 默认爆闪 5.0Hz 仍写旧的 4 字段格式。
+        assertEquals(
+            "1|SYSTEM|STANDARD|0",
+            FlashlightStateCodec.encodeSettings(FlashlightSettings()),
+        )
+        assertEquals(
+            "1|DARK|FAST|1|STROBE|70",
+            FlashlightStateCodec.encodeSettings(
+                FlashlightSettings(
+                    themeMode = ThemeMode.DARK,
+                    sosSpeed = SosSpeed.FAST,
+                    autoOffOnExit = true,
+                    strobeMode = StrobeMode.STROBE,
+                    strobeFrequencyTenths = 70,
+                ),
+            ),
+        )
+        val beacon = FlashlightSettings(
+            themeMode = ThemeMode.LIGHT,
+            strobeMode = StrobeMode.BEACON,
+            strobeFrequencyTenths = 15,
+        )
+        val encoded = FlashlightStateCodec.encodeSettings(beacon)
+        assertEquals("1|LIGHT|STANDARD|0|BEACON|15", encoded)
+        assertEquals(beacon, FlashlightStateCodec.decodeSettings(encoded))
+
+        // 编码前按模式吸附步进档位；解码也会吸附非整档频率。
+        assertEquals(
+            StrobeMode.BEACON to 20,
+            FlashlightStateCodec.decodeSettings("1|SYSTEM|STANDARD|0|BEACON|18").let {
+                it.strobeMode to it.strobeFrequencyTenths
+            },
+        )
+        assertEquals(
+            60,
+            FlashlightStateCodec.decodeSettings("1|SYSTEM|STANDARD|0|STROBE|55").strobeFrequencyTenths,
+        )
+        assertEquals(
+            StrobeMode.STROBE to 50,
+            FlashlightStateCodec.decodeSettings("1|SYSTEM|STANDARD|0|STROBE|50").let {
+                it.strobeMode to it.strobeFrequencyTenths
+            },
+        )
+        listOf(
+            "1|DARK|FAST|1|BEACON",
+            "1|DARK|FAST|1|UNKNOWN|15",
+            "1|DARK|FAST|1|BEACON|abc",
+            "1|DARK|FAST|1|BEACON|25",
+            "1|DARK|FAST|1|BEACON|4",
+            "1|DARK|FAST|1|STROBE|5",
+            "1|DARK|FAST|1|STROBE|110",
+        ).forEach { raw ->
+            assertEquals(FlashlightSettings(), FlashlightStateCodec.decodeSettings(raw), "raw=$raw")
+        }
+    }
+
+    @Test
+    fun `torch state round trips active strobe and beacon snapshots`() {
+        val strobeDefault = SavedTorchState(
+            active = true,
+            brightnessLevel = 3,
+            strobe = true,
+            strobeMode = StrobeMode.STROBE,
+            strobeFrequencyTenths = 50,
+        )
+        assertEquals(
+            "1|1|0|3|0|0|100|1|STROBE|50",
+            FlashlightStateCodec.encodeTorchState(strobeDefault),
+        )
+        assertEquals(
+            strobeDefault,
+            FlashlightStateCodec.decodeTorchState(FlashlightStateCodec.encodeTorchState(strobeDefault)),
+        )
+
+        val beaconWithFill = SavedTorchState(
+            active = true,
+            brightnessLevel = 2,
+            screenFillPercent = 35,
+            strobe = true,
+            strobeMode = StrobeMode.BEACON,
+            strobeFrequencyTenths = 15,
+        )
+        assertEquals(
+            "1|1|0|2|0|0|35|1|BEACON|15",
+            FlashlightStateCodec.encodeTorchState(beaconWithFill),
+        )
+        assertEquals(
+            beaconWithFill,
+            FlashlightStateCodec.decodeTorchState(FlashlightStateCodec.encodeTorchState(beaconWithFill)),
+        )
+
+        val beaconWithTimer = SavedTorchState(
+            active = true,
+            brightnessLevel = 1,
+            timerTotalSeconds = 300,
+            timerEndsAtMillis = 123_456_789L,
+            strobe = true,
+            strobeMode = StrobeMode.BEACON,
+            strobeFrequencyTenths = 15,
+        )
+        assertEquals(
+            "1|1|0|1|300|123456789|100|1|BEACON|15",
+            FlashlightStateCodec.encodeTorchState(beaconWithTimer),
+        )
+        assertEquals(
+            beaconWithTimer,
+            FlashlightStateCodec.decodeTorchState(FlashlightStateCodec.encodeTorchState(beaconWithTimer)),
+        )
+
+        // 频率编码前按模式吸附；解码时也会吸附非整档频率。
+        val unsnapped = SavedTorchState(
+            active = true,
+            strobe = true,
+            strobeMode = StrobeMode.BEACON,
+            strobeFrequencyTenths = 13,
+        )
+        assertEquals(15, FlashlightStateCodec.decodeTorchState(FlashlightStateCodec.encodeTorchState(unsnapped)).strobeFrequencyTenths)
+        assertEquals(
+            60,
+            FlashlightStateCodec.decodeTorchState("1|1|0|2|0|0|100|1|STROBE|55").strobeFrequencyTenths,
+        )
+    }
+
+    @Test
+    fun `sos and strobe stay mutually exclusive and legacy snapshots ignore strobe defaults`() {
+        // 未激活或 SOS 激活时不写爆闪尾字段，旧格式保持不变。
+        assertEquals(
+            "1|0|0|3",
+            FlashlightStateCodec.encodeTorchState(
+                SavedTorchState(
+                    active = false,
+                    brightnessLevel = 3,
+                    strobe = true,
+                    strobeMode = StrobeMode.BEACON,
+                    strobeFrequencyTenths = 15,
+                ),
+            ),
+        )
+        assertEquals(
+            "1|1|1|3",
+            FlashlightStateCodec.encodeTorchState(
+                SavedTorchState(active = true, sos = true, brightnessLevel = 3, strobe = true),
+            ),
+        )
+        // 旧 4 字段快照解码出默认的闪频设置。
+        val legacy = FlashlightStateCodec.decodeTorchState("1|1|0|3")
+        assertEquals(false, legacy.strobe)
+        assertEquals(StrobeMode.STROBE, legacy.strobeMode)
+        assertEquals(50, legacy.strobeFrequencyTenths)
+        // 两者同时为 1 时爆闪优先，SOS 归零。
+        val both = FlashlightStateCodec.decodeTorchState("1|1|1|3|0|0|100|1|BEACON|15")
+        assertEquals(true, both.strobe)
+        assertEquals(false, both.sos)
+        assertEquals(StrobeMode.BEACON, both.strobeMode)
+        assertEquals(15, both.strobeFrequencyTenths)
+        // 关闭状态的爆闪尾字段非法或缺失时忽略。
+        assertEquals(
+            SavedTorchState(active = false, brightnessLevel = 3),
+            FlashlightStateCodec.decodeTorchState("1|0|0|3|0|0|100|1|BEACON|15"),
+        )
+        listOf(
+            "1|1|0|3|0|0|100|0|BEACON|15",
+            "1|1|0|3|0|0|100|1|UNKNOWN|15",
+            "1|1|0|3|0|0|100|1|BEACON|abc",
+            "1|1|0|3|0|0|100|1|BEACON|25",
+            "1|1|0|3|0|0|100|1|STROBE|5",
+            "1|1|0|3|0|0|100|1|BEACON",
+        ).forEach { raw ->
+            val state = FlashlightStateCodec.decodeTorchState(raw)
+            assertEquals(true, state.active, "raw=$raw")
+            assertEquals(false, state.strobe, "raw=$raw")
+            assertEquals(StrobeMode.STROBE, state.strobeMode, "raw=$raw")
+            assertEquals(50, state.strobeFrequencyTenths, "raw=$raw")
+            assertEquals(3, state.brightnessLevel, "raw=$raw")
         }
     }
 

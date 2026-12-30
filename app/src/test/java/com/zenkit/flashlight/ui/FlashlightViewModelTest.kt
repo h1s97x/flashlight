@@ -8,6 +8,8 @@ import com.zenkit.flashlight.domain.QuickAction
 import com.zenkit.flashlight.domain.SavedTorchState
 import com.zenkit.flashlight.domain.SosPattern
 import com.zenkit.flashlight.domain.SosSpeed
+import com.zenkit.flashlight.domain.StrobeMode
+import com.zenkit.flashlight.domain.StrobePattern
 import com.zenkit.flashlight.domain.ThemeMode
 import com.zenkit.flashlight.hardware.TorchCapabilities
 import com.zenkit.flashlight.hardware.TorchController
@@ -1548,5 +1550,466 @@ class FlashlightViewModelTest {
         assertFalse(state.isOn)
         assertEquals(FlashlightMessage.NO_FLASH, state.message)
         assertTrue(controller.turnOnLevels.isEmpty())
+
+        viewModel.setStrobeEnabled(true)
+        assertEquals(FlashlightMessage.NO_FLASH, viewModel.uiState.value.message)
+        assertFalse(viewModel.uiState.value.isStrobe)
+        assertEquals(0L, viewModel.performNextStrobeStep())
+        assertTrue(controller.turnOnLevels.isEmpty())
+
+        // 无闪光灯设备上的过期爆闪快照会被清理。
+        val strobeStore = FakeFlashlightStore(
+            torchState = SavedTorchState(
+                active = true,
+                brightnessLevel = 4,
+                strobe = true,
+                strobeMode = StrobeMode.BEACON,
+                strobeFrequencyTenths = 15,
+            ),
+        )
+        val strobeViewModel = FlashlightViewModel(controller, strobeStore)
+        assertFalse(strobeViewModel.uiState.value.isStrobe)
+        assertEquals(SavedTorchState(brightnessLevel = 1), strobeStore.torchState)
+    }
+
+    @Test
+    fun `strobe steps cycle with brightness and mode frequency changes persist immediately`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 2))
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.setStrobeEnabled(true)
+        val enabled = viewModel.uiState.value
+        assertTrue(enabled.isOn)
+        assertTrue(enabled.isStrobe)
+        assertTrue(enabled.isBlinking)
+        assertTrue(enabled.needsSession)
+        assertFalse(enabled.isLit)
+        assertTrue(enabled.torchAvailable)
+        assertTrue(store.torchState.active)
+        assertFalse(store.torchState.sos)
+        assertTrue(store.torchState.strobe)
+        assertEquals(StrobeMode.STROBE, store.torchState.strobeMode)
+        assertEquals(StrobePattern.STROBE_DEFAULT_TENTHS, store.torchState.strobeFrequencyTenths)
+
+        assertEquals(50L, viewModel.performNextStrobeStep())
+        assertTrue(viewModel.uiState.value.isLit)
+        assertEquals(listOf(2), controller.turnOnLevels)
+        assertTrue(controller.hardwareOn)
+        assertEquals(150L, viewModel.performNextStrobeStep())
+        assertFalse(viewModel.uiState.value.isLit)
+        assertFalse(controller.hardwareOn)
+        assertEquals(50L, viewModel.performNextStrobeStep())
+        assertTrue(controller.hardwareOn)
+
+        // 点亮期间调亮度立即生效并写入爆闪快照。
+        viewModel.setBrightness(4)
+        assertEquals(4, controller.turnOnLevels.last())
+        assertEquals(4, store.torchState.brightnessLevel)
+        assertTrue(store.torchState.strobe)
+
+        // 熄灭间隔内调亮度只记录，下一步点亮生效。
+        assertEquals(150L, viewModel.performNextStrobeStep())
+        assertFalse(viewModel.uiState.value.isLit)
+        val onCallsBefore = controller.turnOnLevels.size
+        viewModel.setBrightness(5)
+        assertEquals(onCallsBefore, controller.turnOnLevels.size)
+        assertEquals(5, store.torchState.brightnessLevel)
+        assertTrue(store.torchState.strobe)
+        assertEquals(50L, viewModel.performNextStrobeStep())
+        assertEquals(5, controller.turnOnLevels.last())
+
+        // 切换信标：频率按信标上限吸附为 2.0Hz，运行中立即持久化并按新节奏从下一步开始。
+        viewModel.setStrobeMode(StrobeMode.BEACON)
+        val beacon = viewModel.uiState.value
+        assertEquals(StrobeMode.BEACON, beacon.strobeMode)
+        assertEquals(20, beacon.strobeFrequencyTenths)
+        assertEquals(StrobeMode.BEACON, store.settings.strobeMode)
+        assertEquals(20, store.settings.strobeFrequencyTenths)
+        assertEquals(StrobeMode.BEACON, store.torchState.strobeMode)
+        assertEquals(20, store.torchState.strobeFrequencyTenths)
+        assertTrue(store.torchState.strobe)
+        assertEquals(350L, viewModel.performNextStrobeStep())
+        assertTrue(viewModel.uiState.value.isLit)
+        assertEquals(150L, viewModel.performNextStrobeStep())
+        assertFalse(viewModel.uiState.value.isLit)
+
+        // 运行中降频到 1.5Hz：重置节奏，重新从点亮步开始，持久化新频率。
+        viewModel.adjustStrobeFrequency(-1)
+        assertEquals(15, viewModel.uiState.value.strobeFrequencyTenths)
+        assertEquals(15, store.settings.strobeFrequencyTenths)
+        assertEquals(15, store.torchState.strobeFrequencyTenths)
+        assertEquals(BeaconStepExpectation.ON_MS, viewModel.performNextStrobeStep())
+        assertTrue(viewModel.uiState.value.isLit)
+        assertEquals(BeaconStepExpectation.OFF_MS, viewModel.performNextStrobeStep())
+        assertFalse(viewModel.uiState.value.isLit)
+
+        // 停止爆闪后回到关闭态，但保留已选择的模式与频率配置。
+        viewModel.setStrobeEnabled(false)
+        val stopped = viewModel.uiState.value
+        assertFalse(stopped.isOn)
+        assertFalse(stopped.isStrobe)
+        assertFalse(stopped.isBlinking)
+        assertFalse(stopped.isLit)
+        assertFalse(stopped.needsSession)
+        assertEquals(StrobeMode.BEACON, stopped.strobeMode)
+        assertEquals(15, stopped.strobeFrequencyTenths)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
+        assertFalse(store.torchState.strobe)
+        assertEquals(0L, viewModel.performNextStrobeStep())
+    }
+
+    private object BeaconStepExpectation {
+        const val ON_MS = 466L
+        const val OFF_MS = 200L
+    }
+
+    @Test
+    fun `strobe mode and frequency persist once per change and clamp to mode range`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.setStrobeMode(StrobeMode.STROBE)
+        assertEquals(0, store.settingsSaves)
+
+        viewModel.setStrobeMode(StrobeMode.BEACON)
+        assertEquals(StrobeMode.BEACON, viewModel.uiState.value.strobeMode)
+        assertEquals(20, viewModel.uiState.value.strobeFrequencyTenths)
+        assertEquals(StrobeMode.BEACON, store.settings.strobeMode)
+        assertEquals(20, store.settings.strobeFrequencyTenths)
+        assertEquals(1, store.settingsSaves)
+        assertEquals(0, store.torchSaves)
+
+        // 已在边界时调整不写入设置。
+        viewModel.adjustStrobeFrequency(0)
+        viewModel.adjustStrobeFrequency(1)
+        assertEquals(1, store.settingsSaves)
+        assertEquals(20, viewModel.uiState.value.strobeFrequencyTenths)
+
+        viewModel.adjustStrobeFrequency(-1)
+        assertEquals(15, viewModel.uiState.value.strobeFrequencyTenths)
+        assertEquals(15, store.settings.strobeFrequencyTenths)
+        assertEquals(2, store.settingsSaves)
+
+        // 切回爆闪时 1.5Hz 向上吸附到 2.0Hz。
+        viewModel.setStrobeMode(StrobeMode.STROBE)
+        assertEquals(20, viewModel.uiState.value.strobeFrequencyTenths)
+        assertEquals(StrobeMode.STROBE, store.settings.strobeMode)
+        assertEquals(3, store.settingsSaves)
+
+        viewModel.adjustStrobeFrequency(-10)
+        assertEquals(10, viewModel.uiState.value.strobeFrequencyTenths)
+        assertEquals(4, store.settingsSaves)
+        viewModel.adjustStrobeFrequency(-1)
+        assertEquals(10, viewModel.uiState.value.strobeFrequencyTenths)
+        assertEquals(4, store.settingsSaves)
+        viewModel.adjustStrobeFrequency(100)
+        assertEquals(100, viewModel.uiState.value.strobeFrequencyTenths)
+        assertEquals(5, store.settingsSaves)
+        viewModel.adjustStrobeFrequency(1)
+        assertEquals(100, viewModel.uiState.value.strobeFrequencyTenths)
+        assertEquals(5, store.settingsSaves)
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertFalse(store.torchState.active)
+    }
+
+    @Test
+    fun `strobe guards no flash and unavailable device then recovers`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+
+        controller.emit(TorchEvent.Unavailable)
+        assertFalse(viewModel.uiState.value.torchAvailable)
+        viewModel.setStrobeEnabled(true)
+        val unavailable = viewModel.uiState.value
+        assertEquals(FlashlightMessage.TORCH_UNAVAILABLE, unavailable.message)
+        assertFalse(unavailable.isStrobe)
+        assertFalse(unavailable.isOn)
+        assertEquals(0L, viewModel.performNextStrobeStep())
+        assertTrue(controller.turnOnLevels.isEmpty())
+
+        controller.emit(TorchEvent.ModeChanged(false))
+        assertTrue(viewModel.uiState.value.torchAvailable)
+        viewModel.setStrobeEnabled(true)
+        assertTrue(viewModel.uiState.value.isStrobe)
+        assertTrue(controller.bound)
+    }
+
+    @Test
+    fun `strobe step failure stops blinking clears timer and reports message`() {
+        val onController = FakeTorchController(capabilities())
+        val onStore = FakeFlashlightStore()
+        val onViewModel = FlashlightViewModel(onController, onStore)
+        onViewModel.setStrobeEnabled(true)
+        onViewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        assertTrue(onViewModel.uiState.value.hasActiveTimer)
+        onController.turnOnResult = false
+        assertEquals(0L, onViewModel.performNextStrobeStep())
+        val onFailed = onViewModel.uiState.value
+        assertFalse(onFailed.isOn)
+        assertFalse(onFailed.isStrobe)
+        assertFalse(onFailed.isLit)
+        assertFalse(onFailed.hasActiveTimer)
+        assertEquals(FlashlightMessage.TURN_ON_FAILED, onFailed.message)
+        assertFalse(onStore.torchState.active)
+        assertFalse(onStore.torchState.strobe)
+        assertEquals(0, onStore.torchState.timerTotalSeconds)
+
+        val offController = FakeTorchController(capabilities())
+        val offStore = FakeFlashlightStore()
+        val offViewModel = FlashlightViewModel(offController, offStore)
+        offViewModel.setStrobeEnabled(true)
+        assertEquals(50L, offViewModel.performNextStrobeStep())
+        offViewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        offController.turnOffResult = false
+        assertEquals(0L, offViewModel.performNextStrobeStep())
+        val offFailed = offViewModel.uiState.value
+        assertFalse(offFailed.isOn)
+        assertFalse(offFailed.isStrobe)
+        assertFalse(offFailed.isLit)
+        assertFalse(offFailed.hasActiveTimer)
+        assertEquals(FlashlightMessage.TURN_OFF_FAILED, offFailed.message)
+        assertTrue(offController.hardwareOn)
+        assertFalse(offStore.torchState.active)
+        assertEquals(0, offStore.torchState.timerTotalSeconds)
+    }
+
+    @Test
+    fun `auto off timer expiry stops strobe and clears snapshot`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.setStrobeEnabled(true)
+        assertEquals(50L, viewModel.performNextStrobeStep())
+        viewModel.setAutoOffTimer(AutoOffTimer.FIVE.minutes)
+        assertTrue(store.torchState.strobe)
+        assertEquals(300, store.torchState.timerTotalSeconds)
+
+        repeat(299) { viewModel.tickTimer() }
+        assertEquals(1, viewModel.uiState.value.timerRemainingSeconds)
+        assertTrue(viewModel.uiState.value.isStrobe)
+        assertTrue(controller.hardwareOn)
+
+        viewModel.tickTimer()
+        val expired = viewModel.uiState.value
+        assertFalse(expired.isOn)
+        assertFalse(expired.isStrobe)
+        assertFalse(expired.isLit)
+        assertFalse(expired.hasActiveTimer)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
+        assertFalse(store.torchState.strobe)
+        assertEquals(0, store.torchState.timerTotalSeconds)
+        assertEquals(0L, viewModel.performNextStrobeStep())
+    }
+
+    @Test
+    fun `strobe ignores mode callbacks and restores snapshot or discards expired timer`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.setStrobeEnabled(true)
+        assertEquals(50L, viewModel.performNextStrobeStep())
+        assertTrue(viewModel.uiState.value.isLit)
+
+        controller.emit(TorchEvent.ModeChanged(false))
+        val ignored = viewModel.uiState.value
+        assertTrue(ignored.isOn)
+        assertTrue(ignored.isStrobe)
+        assertTrue(ignored.isLit)
+        controller.emit(TorchEvent.ModeChanged(true))
+        assertTrue(viewModel.uiState.value.isStrobe)
+        assertTrue(viewModel.uiState.value.isLit)
+
+        controller.emit(TorchEvent.Unavailable)
+        val unavailable = viewModel.uiState.value
+        assertFalse(unavailable.isOn)
+        assertFalse(unavailable.isStrobe)
+        assertFalse(unavailable.isLit)
+        assertFalse(unavailable.torchAvailable)
+        assertEquals(FlashlightMessage.TORCH_UNAVAILABLE, unavailable.message)
+        assertFalse(store.torchState.active)
+        assertFalse(store.torchState.strobe)
+
+        // 进程重启后恢复爆闪快照：不立即点亮，由服务下一步驱动硬件。
+        val restoreController = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5),
+        )
+        val restoreStore = FakeFlashlightStore(
+            torchState = SavedTorchState(
+                active = true,
+                brightnessLevel = 2,
+                strobe = true,
+                strobeMode = StrobeMode.BEACON,
+                strobeFrequencyTenths = 15,
+            ),
+        )
+        val restored = FlashlightViewModel(restoreController, restoreStore)
+        val restoredState = restored.uiState.value
+        assertTrue(restoredState.isOn)
+        assertTrue(restoredState.isStrobe)
+        assertFalse(restoredState.isSos)
+        assertFalse(restoredState.isLit)
+        assertTrue(restoredState.needsSession)
+        assertEquals(StrobeMode.BEACON, restoredState.strobeMode)
+        assertEquals(15, restoredState.strobeFrequencyTenths)
+        assertEquals(2, restoredState.brightnessLevel)
+        assertTrue(restoreController.turnOnLevels.isEmpty())
+        assertTrue(restoreStore.torchState.active)
+        assertTrue(restoreStore.torchState.strobe)
+        assertEquals(BeaconStepExpectation.ON_MS, restored.performNextStrobeStep())
+        assertEquals(listOf(2), restoreController.turnOnLevels)
+
+        // 定时在进程不在期间到点：尊重自动关闭，不恢复爆闪。
+        val expiredController = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5),
+        )
+        val expiredStore = FakeFlashlightStore(
+            torchState = SavedTorchState(
+                active = true,
+                brightnessLevel = 2,
+                timerTotalSeconds = 300,
+                timerEndsAtMillis = 900_000L,
+                strobe = true,
+                strobeMode = StrobeMode.BEACON,
+                strobeFrequencyTenths = 15,
+            ),
+        )
+        val expired = FlashlightViewModel(expiredController, expiredStore) { 1_000_000L }
+        val expiredState = expired.uiState.value
+        assertFalse(expiredState.isOn)
+        assertFalse(expiredState.isStrobe)
+        assertFalse(expiredState.isLit)
+        assertFalse(expiredState.hasActiveTimer)
+        assertEquals(StrobeMode.STROBE, expiredState.strobeMode)
+        assertEquals(StrobePattern.STROBE_DEFAULT_TENTHS, expiredState.strobeFrequencyTenths)
+        assertEquals(0L, expired.performNextStrobeStep())
+        assertTrue(expiredController.turnOnLevels.isEmpty())
+        assertFalse(expiredStore.torchState.active)
+        assertFalse(expiredStore.torchState.strobe)
+        assertEquals(0, expiredStore.torchState.timerTotalSeconds)
+    }
+
+    @Test
+    fun `quick strobe action switches among steady sos and strobe modes`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 2),
+        )
+        val store = FakeFlashlightStore(torchState = SavedTorchState(brightnessLevel = 1))
+        val viewModel = FlashlightViewModel(controller, store)
+
+        viewModel.executeQuickAction(QuickAction.ToggleStrobe)
+        val strobeStarted = viewModel.uiState.value
+        assertTrue(strobeStarted.isOn)
+        assertTrue(strobeStarted.isStrobe)
+        assertFalse(strobeStarted.isSos)
+        assertFalse(strobeStarted.isLit)
+        assertTrue(store.torchState.active)
+        assertTrue(store.torchState.strobe)
+        assertFalse(store.torchState.sos)
+        assertEquals(50L, viewModel.performNextStrobeStep())
+        assertTrue(controller.hardwareOn)
+
+        viewModel.executeQuickAction(QuickAction.ToggleStrobe)
+        assertFalse(viewModel.uiState.value.isOn)
+        assertFalse(viewModel.uiState.value.isStrobe)
+        assertFalse(controller.hardwareOn)
+
+        // SOS 与爆闪相互切换时保持互斥。
+        viewModel.executeQuickAction(QuickAction.ToggleSos)
+        assertTrue(viewModel.uiState.value.isSos)
+        assertEquals(200L, viewModel.performNextSosStep())
+        viewModel.executeQuickAction(QuickAction.ToggleStrobe)
+        val strobeFromSos = viewModel.uiState.value
+        assertTrue(strobeFromSos.isStrobe)
+        assertFalse(strobeFromSos.isSos)
+        assertTrue(store.torchState.strobe)
+        assertFalse(store.torchState.sos)
+        assertEquals(50L, viewModel.performNextStrobeStep())
+        assertTrue(viewModel.uiState.value.isLit)
+
+        viewModel.executeQuickAction(QuickAction.ToggleSos)
+        val sosFromStrobe = viewModel.uiState.value
+        assertTrue(sosFromStrobe.isSos)
+        assertFalse(sosFromStrobe.isStrobe)
+        assertTrue(store.torchState.sos)
+        assertFalse(store.torchState.strobe)
+
+        // 爆闪运行中执行“开启常亮”：先停止闪烁再以常亮点亮；停止失败时保留爆闪。
+        viewModel.executeQuickAction(QuickAction.ToggleStrobe)
+        assertEquals(50L, viewModel.performNextStrobeStep())
+        controller.turnOffResult = false
+        viewModel.executeQuickAction(QuickAction.TurnOn)
+        assertTrue(viewModel.uiState.value.isStrobe)
+        assertEquals(FlashlightMessage.TURN_OFF_FAILED, viewModel.uiState.value.message)
+        controller.turnOffResult = true
+        viewModel.executeQuickAction(QuickAction.TurnOn)
+        val steady = viewModel.uiState.value
+        assertTrue(steady.isOn)
+        assertTrue(steady.isLit)
+        assertFalse(steady.isSos)
+        assertFalse(steady.isStrobe)
+        assertTrue(controller.hardwareOn)
+        assertFalse(store.torchState.sos)
+        assertFalse(store.torchState.strobe)
+
+        viewModel.executeQuickAction(QuickAction.ToggleSos)
+        viewModel.performNextSosStep()
+        viewModel.executeQuickAction(QuickAction.TurnOff)
+        val off = viewModel.uiState.value
+        assertFalse(off.isOn)
+        assertFalse(off.isSos)
+        assertFalse(off.isStrobe)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
+    }
+
+    @Test
+    fun `strobe respects auto off on exit and notification stop action`() {
+        val controller = FakeTorchController(capabilities())
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.setStrobeEnabled(true)
+        assertEquals(50L, viewModel.performNextStrobeStep())
+        viewModel.onAppBackgrounded()
+        assertTrue(viewModel.uiState.value.isStrobe)
+        assertTrue(controller.hardwareOn)
+        assertTrue(store.torchState.active)
+        assertTrue(store.torchState.strobe)
+
+        // 通知栏关闭失败时保留爆闪状态，重试成功后才熄灭。
+        controller.turnOffResult = false
+        viewModel.stopActiveLight()
+        assertTrue(viewModel.uiState.value.isStrobe)
+        assertEquals(FlashlightMessage.TURN_OFF_FAILED, viewModel.uiState.value.message)
+        assertTrue(controller.hardwareOn)
+        controller.turnOffResult = true
+        viewModel.stopActiveLight()
+        val stopped = viewModel.uiState.value
+        assertFalse(stopped.isOn)
+        assertFalse(stopped.isStrobe)
+        assertFalse(stopped.isLit)
+        assertFalse(controller.hardwareOn)
+        assertFalse(store.torchState.active)
+        assertFalse(store.torchState.strobe)
+
+        val autoController = FakeTorchController(capabilities())
+        val autoStore = FakeFlashlightStore(
+            settings = FlashlightSettings(autoOffOnExit = true),
+        )
+        val autoViewModel = FlashlightViewModel(autoController, autoStore)
+        autoViewModel.setStrobeEnabled(true)
+        assertEquals(50L, autoViewModel.performNextStrobeStep())
+        autoViewModel.onAppBackgrounded()
+        assertFalse(autoViewModel.uiState.value.isOn)
+        assertFalse(autoViewModel.uiState.value.isStrobe)
+        assertFalse(autoController.hardwareOn)
+        assertFalse(autoStore.torchState.active)
+        assertFalse(autoStore.torchState.strobe)
     }
 }

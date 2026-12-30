@@ -28,7 +28,18 @@
     <string name="stage_state_on">手电筒开</string>
     <string name="stage_state_off">手电筒关</string>
     <string name="stage_state_no_flash">手电筒</string>
+    <string name="stage_state_strobe">爆闪中</string>
+    <string name="stage_state_beacon">信标中</string>
     <string name="stage_sos_active">SOS 求救中</string>
+    <string name="stage_strobe_active">爆闪中</string>
+    <string name="stage_beacon_active">信标中</string>
+    <string name="strobe_mode_strobe">爆闪</string>
+    <string name="strobe_mode_beacon">信标</string>
+    <string name="strobe_frequency_value">频率 %1$s</string>
+    <string name="strobe_frequency_label">频率</string>
+    <string name="strobe_frequency_decrease">降低频率</string>
+    <string name="strobe_frequency_increase">提高频率</string>
+    <string name="stage_strobe_warning">强光闪烁可能引起不适或眩晕，请勿直视眼睛，光敏性癫痫患者慎用</string>
     <string name="stage_timer_button">定时关闭</string>
     <string name="stage_timer_remaining">定时 %1$02d:%2$02d</string>
     <string name="stage_brightness_value">亮度 %1$d%%</string>
@@ -82,7 +93,7 @@
     <string name="theme_dark">深色</string>
     <string name="settings_section_behavior">使用行为</string>
     <string name="settings_auto_off_title">离开应用时自动关闭</string>
-    <string name="settings_auto_off_desc">开启后，切到后台或锁屏会自动熄灭常亮并停止 SOS；关闭则常亮保持，SOS 在后台继续闪烁并显示通知，可从通知栏随时关闭。</string>
+    <string name="settings_auto_off_desc">开启后，切到后台或锁屏会自动熄灭常亮并停止 SOS / 爆闪；关闭则常亮保持，SOS / 爆闪在后台继续闪烁并显示通知，可从通知栏随时关闭。</string>
     <string name="settings_section_sos">SOS 求救</string>
     <string name="settings_sos_speed_title">闪烁节奏</string>
     <string name="settings_sos_speed_desc">完成一轮循环约：慢速 9.5 秒 · 标准 6.8 秒 · 快速 4.4 秒。</string>
@@ -96,10 +107,15 @@
 
     <!-- 前台服务通知 -->
     <string name="session_channel_name">手电筒运行状态</string>
-    <string name="session_channel_desc">显示正在运行的 SOS 闪烁与定时关闭倒计时，可直接关闭手电筒。</string>
+    <string name="session_channel_desc">显示正在运行的 SOS / 爆闪 / 信标闪烁与定时关闭倒计时，可直接关闭手电筒。</string>
     <string name="session_notification_sos_title">正在发送 SOS 求救信号</string>
     <string name="session_notification_sos_text">手电筒正按摩尔斯码循环闪烁，点击返回应用</string>
     <string name="session_notification_sos_and_timer_text">SOS 闪烁中 · 定时关闭剩余 %1$s</string>
+    <string name="session_notification_strobe_title">爆闪运行中</string>
+    <string name="session_notification_beacon_title">信标运行中</string>
+    <string name="session_notification_strobe_text">频率 %1$s · 强光闪烁，请勿直视眼睛</string>
+    <string name="session_notification_beacon_text">频率 %1$s · 间隔闪烁提示位置</string>
+    <string name="session_notification_blink_and_timer_text">频率 %1$s · 定时关闭剩余 %2$s</string>
     <string name="session_notification_timer_title">定时关闭进行中</string>
     <string name="session_notification_timer_text">将在 %1$s 后自动关闭手电筒</string>
     <string name="session_notification_idle_title">手电筒</string>
@@ -111,6 +127,8 @@
     <string name="tile_subtitle_on">已开启</string>
     <string name="tile_subtitle_off">已关闭</string>
     <string name="tile_subtitle_sos">SOS 求救中</string>
+    <string name="tile_subtitle_strobe">爆闪中</string>
+    <string name="tile_subtitle_beacon">信标中</string>
     <string name="tile_subtitle_unavailable">不可用</string>
 
     <!-- 桌面快捷方式与小组件 -->
@@ -127,6 +145,8 @@
     <string name="widget_state_off">已关闭</string>
     <string name="widget_state_on">已开启</string>
     <string name="widget_state_sos">SOS 求救</string>
+    <string name="widget_state_strobe">爆闪中</string>
+    <string name="widget_state_beacon">信标中</string>
     <string name="widget_state_unavailable">不可用</string>
     <string name="widget_action_toggle_desc">切换手电筒</string>
     <string name="widget_action_sos">SOS</string>

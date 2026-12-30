@@ -4,6 +4,8 @@ import com.zenkit.flashlight.domain.BrightnessPresetTarget
 import com.zenkit.flashlight.domain.BrightnessPresets
 import com.zenkit.flashlight.domain.BrightnessScale
 import com.zenkit.flashlight.domain.FlashlightSettings
+import com.zenkit.flashlight.domain.StrobeMode
+import com.zenkit.flashlight.domain.StrobePattern
 import com.zenkit.flashlight.hardware.TorchCapabilities
 
 /** 需要以底部提示告知用户的一次性事件。 */
@@ -22,7 +24,12 @@ data class FlashlightUiState(
     val settings: FlashlightSettings,
     val isOn: Boolean = false,
     val isSos: Boolean = false,
-    /** 当前瞬间 LED 是否点亮：常亮为 true，SOS 随节奏交替。 */
+    /** 是否处于爆闪 / 信标闪烁模式（与 SOS 互斥）。 */
+    val isStrobe: Boolean = false,
+    /** 爆闪或信标的当前模式与频率（0.1Hz）。 */
+    val strobeMode: StrobeMode = StrobeMode.STROBE,
+    val strobeFrequencyTenths: Int = StrobePattern.STROBE_DEFAULT_TENTHS,
+    /** 当前瞬间 LED 是否点亮：常亮为 true，SOS / 爆闪随节奏交替。 */
     val isLit: Boolean = false,
     /** SOS 最近执行的节奏步索引（0..17），未在 SOS 时为 -1，用于界面展示节奏进度。 */
     val sosStep: Int = -1,
@@ -74,6 +81,9 @@ data class FlashlightUiState(
     /** 定时关闭是否正在倒计时。 */
     val hasActiveTimer: Boolean get() = isOn && timerRemainingSeconds > 0
 
-    /** 是否需要前台会话服务持续驱动（SOS 闪烁或定时关闭倒计时）。 */
-    val needsSession: Boolean get() = isSos || hasActiveTimer
+    /** 是否有需要持续按节拍驱动硬件的闪烁模式（SOS 或爆闪 / 信标）。 */
+    val isBlinking: Boolean get() = isSos || isStrobe
+
+    /** 是否需要前台会话服务持续驱动（SOS / 爆闪闪烁或定时关闭倒计时）。 */
+    val needsSession: Boolean get() = isBlinking || hasActiveTimer
 }

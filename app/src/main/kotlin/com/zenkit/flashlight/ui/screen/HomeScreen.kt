@@ -62,6 +62,8 @@ import com.zenkit.flashlight.R
 import com.zenkit.flashlight.domain.AutoOffTimer
 import com.zenkit.flashlight.domain.BrightnessPresetKind
 import com.zenkit.flashlight.domain.SosPattern
+import com.zenkit.flashlight.domain.StrobeMode
+import com.zenkit.flashlight.domain.StrobePattern
 import com.zenkit.flashlight.ui.FlashlightUiState
 import com.zenkit.flashlight.ui.components.BrightnessStage
 import com.zenkit.flashlight.ui.components.FlashlightGlyph
@@ -86,6 +88,7 @@ private val DarkCardTop = Color(0xFF252529)
 private val DarkCardBottom = Color(0xFF121214)
 private val StageBeamWarm = Color(0xFFFFD9A6)
 private val StageSosAccent = Color(0xFFFF7A6E)
+private val StageStrobeAccent = Color(0xFFFF9F43)
 private val StageTimerAccent = Color(0xFFFFC857)
 private val StageTimerContent = Color(0xFF211600)
 private val ScreenFillWarm = Color(0xFFFFDCA8)
@@ -93,7 +96,7 @@ private val ScreenFillWarm = Color(0xFFFFDCA8)
 /**
  * 主界面：ColorOS 风格手电筒舞台。
  * 顶部居中状态大字，中央一张几乎占满屏的深灰大圆角卡片，卡片内自绘弧形滑杆、
- * 随亮度铺展的光束 / 光晕与底部居中的手电筒图标；保留 SOS、定时关闭（含倒计时）与设置入口。
+ * 随亮度铺展的光束 / 光晕与底部居中的手电筒图标；保留 SOS、爆闪 / 信标、定时关闭（含倒计时）与设置入口。
  * 设备不支持多级闪光灯调光时自动切换为屏幕补光：卡片整体变为暖白 / 全白补光面并展示说明。
  */
 @Composable
@@ -101,6 +104,9 @@ fun HomeScreen(
     state: FlashlightUiState,
     onPowerClick: () -> Unit,
     onSosEnabledChange: (Boolean) -> Unit,
+    onStrobeEnabledChange: (Boolean) -> Unit,
+    onStrobeModeChange: (StrobeMode) -> Unit,
+    onStrobeFrequencyStep: (Int) -> Unit,
     onBrightnessPreview: (Int) -> Unit,
     onBrightnessCommit: (Int) -> Unit,
     onBrightnessPreset: (BrightnessPresetKind) -> Unit,
@@ -179,6 +185,7 @@ fun HomeScreen(
                         state = state,
                         contentColor = contentColor,
                         onSosEnabledChange = onSosEnabledChange,
+                        onStrobeEnabledChange = onStrobeEnabledChange,
                         onTimerChange = onTimerChange,
                     )
                     BrightnessPresetRow(
@@ -188,6 +195,22 @@ fun HomeScreen(
                         onSelect = onBrightnessPreset,
                         modifier = Modifier.padding(top = 2.dp),
                     )
+                    AnimatedVisibility(
+                        visible = state.isStrobe,
+                        enter = fadeIn(FlashlightMotion.mediumTween()) +
+                            expandVertically(FlashlightMotion.mediumTween()),
+                        exit = fadeOut(FlashlightMotion.fastTween()) +
+                            shrinkVertically(FlashlightMotion.fastTween()),
+                    ) {
+                        StrobeControlRow(
+                            state = state,
+                            contentColor = contentColor,
+                            fillActive = fillActive,
+                            onModeChange = onStrobeModeChange,
+                            onFrequencyStep = onStrobeFrequencyStep,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
                     AnimatedVisibility(
                         visible = state.isSos,
                         enter = fadeIn(FlashlightMotion.mediumTween()) +
@@ -261,6 +284,8 @@ private fun StageHeader(
     val title = stringResource(
         when {
             !state.hasFlash -> R.string.stage_state_no_flash
+            state.isStrobe && state.strobeMode == StrobeMode.BEACON -> R.string.stage_state_beacon
+            state.isStrobe -> R.string.stage_state_strobe
             state.isOn -> R.string.stage_state_on
             else -> R.string.stage_state_off
         },
@@ -353,12 +378,13 @@ private fun UnavailableBanner(
     }
 }
 
-/** SOS 与定时关闭的紧凑胶囊按钮：保留原有功能，与新卡片协同。 */
+/** SOS、爆闪 / 信标与定时关闭的紧凑胶囊按钮：保留原有功能，与新卡片协同。 */
 @Composable
 private fun StageControls(
     state: FlashlightUiState,
     contentColor: Color,
     onSosEnabledChange: (Boolean) -> Unit,
+    onStrobeEnabledChange: (Boolean) -> Unit,
     onTimerChange: (Int) -> Unit,
 ) {
     var timerMenuExpanded by remember { mutableStateOf(false) }
@@ -382,6 +408,24 @@ private fun StageControls(
             activeColor = StageSosAccent,
             activeContentColor = Color.White,
             onClick = { onSosEnabledChange(!state.isSos) },
+        )
+        Spacer(Modifier.width(8.dp))
+        val strobeLabel = stringResource(
+            when {
+                state.isStrobe && state.strobeMode == StrobeMode.BEACON -> R.string.stage_beacon_active
+                state.isStrobe -> R.string.stage_strobe_active
+                state.strobeMode == StrobeMode.BEACON -> R.string.strobe_mode_beacon
+                else -> R.string.strobe_mode_strobe
+            },
+        )
+        StagePillButton(
+            text = strobeLabel,
+            active = state.isStrobe,
+            enabled = state.canUseTorch,
+            contentColor = contentColor,
+            activeColor = StageStrobeAccent,
+            activeContentColor = StageTimerContent,
+            onClick = { onStrobeEnabledChange(!state.isStrobe) },
         )
         Spacer(Modifier.width(8.dp))
         Box {
@@ -501,6 +545,204 @@ private fun StagePillButton(
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
                 color = content,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** 爆闪 / 信标运行时的模式切换与频率步进控件，并附带强光闪烁安全提示。 */
+@Composable
+private fun StrobeControlRow(
+    state: FlashlightUiState,
+    contentColor: Color,
+    fillActive: Boolean,
+    onModeChange: (StrobeMode) -> Unit,
+    onFrequencyStep: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberFlashlightHaptics()
+    val enabled = state.canUseTorch
+    val mode = state.strobeMode
+    val frequency = state.strobeFrequencyTenths
+    val decreaseEnabled = enabled && frequency > StrobePattern.minTenths(mode)
+    val increaseEnabled = enabled && frequency < StrobePattern.maxTenths(mode)
+    val frequencyText = StrobePattern.formatHz(frequency)
+    val frequencyDescription = stringResource(R.string.strobe_frequency_value, frequencyText)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StrobeModePill(
+                text = stringResource(R.string.strobe_mode_strobe),
+                active = mode == StrobeMode.STROBE,
+                enabled = enabled,
+                contentColor = contentColor,
+                onClick = {
+                    if (mode != StrobeMode.STROBE) {
+                        haptics.tick()
+                        onModeChange(StrobeMode.STROBE)
+                    }
+                },
+            )
+            Spacer(Modifier.width(6.dp))
+            StrobeModePill(
+                text = stringResource(R.string.strobe_mode_beacon),
+                active = mode == StrobeMode.BEACON,
+                enabled = enabled,
+                contentColor = contentColor,
+                onClick = {
+                    if (mode != StrobeMode.BEACON) {
+                        haptics.tick()
+                        onModeChange(StrobeMode.BEACON)
+                    }
+                },
+            )
+            Spacer(Modifier.width(8.dp))
+            StrobeFrequencyButton(
+                symbol = "−",
+                description = stringResource(R.string.strobe_frequency_decrease),
+                enabled = decreaseEnabled,
+                contentColor = contentColor,
+                onClick = {
+                    haptics.tick()
+                    onFrequencyStep(-1)
+                },
+            )
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 2.dp)
+                    .semantics { contentDescription = frequencyDescription },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.strobe_frequency_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.52f),
+                    maxLines = 1,
+                )
+                Text(
+                    text = frequencyText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor.copy(alpha = if (enabled) 0.88f else 0.38f),
+                    maxLines = 1,
+                )
+            }
+            StrobeFrequencyButton(
+                symbol = "+",
+                description = stringResource(R.string.strobe_frequency_increase),
+                enabled = increaseEnabled,
+                contentColor = contentColor,
+                onClick = {
+                    haptics.tick()
+                    onFrequencyStep(1)
+                },
+            )
+        }
+        Text(
+            text = stringResource(R.string.stage_strobe_warning),
+            modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (fillActive) Color(0xFF8A4B00) else StageTimerAccent,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun StrobeModePill(
+    text: String,
+    active: Boolean,
+    enabled: Boolean,
+    contentColor: Color,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val container by animateColorAsState(
+        targetValue = if (active) StageStrobeAccent else contentColor.copy(alpha = 0.09f),
+        animationSpec = FlashlightMotion.fastTween(),
+        label = "strobeModeContainer",
+    )
+    val content by animateColorAsState(
+        targetValue = if (active) {
+            StageTimerContent
+        } else {
+            contentColor.copy(alpha = if (enabled) 0.88f else 0.38f)
+        },
+        animationSpec = FlashlightMotion.fastTween(),
+        label = "strobeModeContent",
+    )
+    Box(
+        modifier = Modifier
+            .height(48.dp)
+            .clip(FlashlightPillShape)
+            .pressBounce(interaction, pressedScale = 0.94f, enabled = enabled)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier
+                .height(34.dp)
+                .clip(FlashlightPillShape)
+                .background(container)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = content,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun StrobeFrequencyButton(
+    symbol: String,
+    description: String,
+    enabled: Boolean,
+    contentColor: Color,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(FlashlightPillShape)
+            .pressBounce(interaction, pressedScale = 0.9f, enabled = enabled)
+            .semantics { contentDescription = description }
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(contentColor.copy(alpha = if (enabled) 0.10f else 0.05f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = symbol,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor.copy(alpha = if (enabled) 0.90f else 0.30f),
                 maxLines = 1,
             )
         }
