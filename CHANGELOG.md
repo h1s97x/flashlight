@@ -6,6 +6,28 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-31
+
+### Added
+
+- Steady-on foreground notification and quick actions: new opt-in "常亮时显示常驻通知" setting (off by default, persisted in settings codec v3 with backwards-compatible v1 / v2 decoding); while enabled the session service stays alive during steady light and shows the current brightness or screen-fill percent plus remaining timer in the notification, with brightness −5% / +5%, timer cycle (off → 5 → 15 → 30 minutes) and stop actions handled directly by the service via `startService` intents; leaving the app with auto-off enabled ends both light and notification, and widgets refresh after every action.
+- Perceptual brightness mapping: hardware levels and 0–100% slider percent now convert through a gamma 2.2 curve (5 levels map to 0 / 53 / 73 / 88 / 100); reverse mapping picks the nearest perceptual level with ties going to the higher level, preserving round trips and volume-key one-level stepping on 2–10 level hardware; screen-fill snapping stays at 5% steps.
+- Brightness fallback hardening: `TorchController.turnOn` now returns `TorchTurnOnResult` (`SUCCESS` / `FALLBACK` / `FAILURE`); when `turnOnTorchWithStrengthLevel` throws `UnsupportedOperationException` or `IllegalArgumentException` the controller falls back to `setTorchMode(true)` and reports `FALLBACK`, while other errors report `FAILURE`. The UI tracks `brightnessFallback`, shows a persistent stage notice plus a one-shot Snackbar on entering fallback, and clears it on turn-off, source switch or successful recovery; restore marks fallback without a startup Snackbar.
+
+### Changed
+
+- Release version `0.0.5` (`VERSION_NAME=0.0.5`, `VERSION_CODE=5`).
+- Foreground service special-use subtype, home stage, settings and strings document the steady notification controls, brightness fallback notice and new string resources.
+- README / TODO document steady notification actions, perceptual dimming, fallback behavior, updated limitations and pending device verification.
+
+### Tests
+
+- Added unit tests for persisted steady notification policy, session action routing (hardware / screen-fill brightness, timer cycle, stop, failure), gamma perceptual mapping / snapping / round trips, preset targets, fallback state and one-shot prompt behavior, restore without Snackbar, source-switch cleanup and blinking fallback paths; 113 JVM tests total, `assembleDebug` and `ktlintCheck` pass.
+
+### Limitations
+
+- No emulator or physical-device verification this round: steady notification permission request / denial, lock-screen and collapsed notification action visibility, Android 14+ dismiss behavior, background foreground-service restrictions, vendor battery / force-stop behavior, notification action timing and widget refresh on device; real gamma curve calibration across devices, thermal throttling / actual strength readback and the OEM fallback exception path remain unverified on device. Previous 0.0.3 / 0.0.4 device-only items remain pending.
+
 ## [0.0.4] - 2026-12-31
 
 ### Added
