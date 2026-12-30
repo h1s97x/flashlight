@@ -21,6 +21,7 @@ object WidgetStateMapper {
     /** 宽度达到约两格时使用宽版布局。 */
     const val WIDE_MIN_WIDTH_DP = 180
 
+    /** [screenOnly] 为 true 表示仅由屏幕补光照明，不依赖硬件闪光灯可用性。 */
     fun stateFor(
         hasFlash: Boolean,
         torchAvailable: Boolean,
@@ -28,8 +29,9 @@ object WidgetStateMapper {
         isSos: Boolean,
         isStrobe: Boolean = false,
         strobeMode: StrobeMode = StrobeMode.STROBE,
+        screenOnly: Boolean = false,
     ): WidgetState = when {
-        !hasFlash || !torchAvailable -> WidgetState.UNAVAILABLE
+        !screenOnly && (!hasFlash || !torchAvailable) -> WidgetState.UNAVAILABLE
         isSos && isOn -> WidgetState.SOS
         isStrobe && isOn -> if (strobeMode == StrobeMode.BEACON) WidgetState.BEACON else WidgetState.STROBE
         isOn -> WidgetState.ON

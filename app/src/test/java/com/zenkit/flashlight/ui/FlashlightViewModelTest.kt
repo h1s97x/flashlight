@@ -4,8 +4,10 @@ import com.zenkit.flashlight.data.FlashlightStore
 import com.zenkit.flashlight.domain.AutoOffTimer
 import com.zenkit.flashlight.domain.BrightnessPresetKind
 import com.zenkit.flashlight.domain.FlashlightSettings
+import com.zenkit.flashlight.domain.LightSource
 import com.zenkit.flashlight.domain.QuickAction
 import com.zenkit.flashlight.domain.SavedTorchState
+import com.zenkit.flashlight.domain.ScreenLightPreset
 import com.zenkit.flashlight.domain.SosPattern
 import com.zenkit.flashlight.domain.SosSpeed
 import com.zenkit.flashlight.domain.StrobeMode
@@ -95,7 +97,84 @@ class FlashlightViewModelTest {
     }
 
     @Test
-    fun `no flash device shows notice and never touches hardware`() {
+    fun `no flash device uses screen fill for steady sos and strobe without hardware`() {
+        val controller = FakeTorchController(capabilities(hasFlash = false))
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+
+        val initial = viewModel.uiState.value
+        assertFalse(initial.hasFlash)
+        assertTrue(initial.usesScreenFill)
+        assertTrue(initial.usesScreenOnly)
+        assertTrue(initial.canUseTorch)
+        assertEquals(LightSource.SCREEN, initial.lightSource)
+        assertFalse(initial.isOn)
+        assertTrue(controller.bound)
+        assertTrue(controller.turnOnLevels.isEmpty())
+
+        viewModel.onPowerClick()
+        val afterPower = viewModel.uiState.value
+        assertTrue(afterPower.isOn)
+        assertTrue(afterPower.isLit)
+        assertNull(afterPower.message)
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertFalse(controller.hardwareOn)
+        assertTrue(store.torchState.active)
+        assertTrue(store.torchState.screenFill)
+
+        // 屏幕补光模式下百分比调光生效并持久化。
+        viewModel.setBrightnessPercent(42)
+        assertEquals(42, viewModel.uiState.value.brightnessPercent)
+        assertEquals(42, store.torchState.screenFillPercent)
+        assertNull(viewModel.uiState.value.message)
+        viewModel.setBrightness(3)
+        assertEquals(1, viewModel.uiState.value.brightnessLevel)
+        assertEquals(42, viewModel.uiState.value.screenFillPercent)
+
+        // SOS 节奏只切换屏幕点亮态，不触碰硬件。
+        viewModel.setSosEnabled(true)
+        val sosState = viewModel.uiState.value
+        assertTrue(sosState.isOn)
+        assertTrue(sosState.isSos)
+        assertFalse(sosState.isLit)
+        val sosSteps = SosPattern.steps(SosSpeed.STANDARD)
+        repeat(6) { index ->
+            val expected = sosSteps[index % sosSteps.size]
+            assertEquals(expected.durationMs, viewModel.performNextSosStep())
+            assertEquals(expected.lit, viewModel.uiState.value.isLit)
+            assertTrue(controller.turnOnLevels.isEmpty())
+            assertEquals(0, controller.turnOffCalls)
+            assertFalse(controller.hardwareOn)
+        }
+
+        // 关闭当前闪烁后切到爆闪，同样由屏幕补光面完成节奏。
+        viewModel.onPowerClick()
+        val off = viewModel.uiState.value
+        assertFalse(off.isOn)
+        assertFalse(off.isLit)
+        assertEquals(0, controller.turnOffCalls)
+        viewModel.setStrobeEnabled(true)
+        val strobe = viewModel.uiState.value
+        assertTrue(strobe.isOn)
+        assertTrue(strobe.isStrobe)
+        assertFalse(strobe.isSos)
+        assertFalse(strobe.isLit)
+        val strobeStep = viewModel.performNextStrobeStep()
+        assertTrue(strobeStep > 0L)
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertEquals(0, controller.turnOffCalls)
+        assertFalse(controller.hardwareOn)
+
+        viewModel.onPowerClick()
+        val afterStrobeOff = viewModel.uiState.value
+        assertFalse(afterStrobeOff.isOn)
+        assertFalse(afterStrobeOff.isLit)
+        assertFalse(store.torchState.active)
+        assertFalse(store.torchState.screenFill)
+    }
+
+    @Test
+    fun `no flash device restores active sos snapshot as screen fill`() {
         val controller = FakeTorchController(capabilities(hasFlash = false))
         val store = FakeFlashlightStore(
             torchState = SavedTorchState(active = true, sos = true, brightnessLevel = 4),
@@ -103,30 +182,21 @@ class FlashlightViewModelTest {
         val viewModel = FlashlightViewModel(controller, store)
 
         val initial = viewModel.uiState.value
-        assertFalse(initial.hasFlash)
-        assertFalse(initial.torchAvailable)
-        assertFalse(initial.isOn)
-        assertFalse(initial.isSos)
+        assertTrue(initial.isOn)
+        assertTrue(initial.isSos)
+        assertFalse(initial.isLit)
         assertEquals(1, initial.brightnessLevel)
-        assertTrue(controller.bound)
-        assertEquals(SavedTorchState(), store.torchState)
         assertTrue(controller.turnOnLevels.isEmpty())
+        assertEquals(0, controller.turnOffCalls)
+        val persisted = store.torchState
+        assertTrue(persisted.active)
+        assertTrue(persisted.sos)
+        assertTrue(persisted.screenFill)
+        assertEquals(1, persisted.brightnessLevel)
 
-        viewModel.onPowerClick()
-        val afterPower = viewModel.uiState.value
-        assertEquals(FlashlightMessage.NO_FLASH, afterPower.message)
-        assertEquals(1L, afterPower.messageId)
-        assertFalse(afterPower.isOn)
-        assertTrue(controller.turnOnLevels.isEmpty())
-
-        viewModel.setSosEnabled(true)
-        val afterSos = viewModel.uiState.value
-        assertEquals(FlashlightMessage.NO_FLASH, afterSos.message)
-        assertEquals(2L, afterSos.messageId)
-        assertFalse(afterSos.isSos)
-
-        viewModel.setBrightness(3)
-        assertEquals(1, viewModel.uiState.value.brightnessLevel)
+        val steps = SosPattern.steps(SosSpeed.STANDARD)
+        assertEquals(steps.first().durationMs, viewModel.performNextSosStep())
+        assertEquals(steps.first().lit, viewModel.uiState.value.isLit)
         assertTrue(controller.turnOnLevels.isEmpty())
     }
 
@@ -446,6 +516,194 @@ class FlashlightViewModelTest {
             lowStore,
         )
         assertEquals(0, lowViewModel.uiState.value.screenFillPercent)
+    }
+
+    @Test
+    fun `manual screen fill switches source independently and persists color preset`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        )
+        val settings = FlashlightSettings(
+            screenFillEnabled = true,
+            screenLightPreset = ScreenLightPreset.RED,
+        )
+        val store = FakeFlashlightStore(
+            settings = settings,
+            torchState = SavedTorchState(active = false, brightnessLevel = 4, screenFillPercent = 30),
+        )
+        val viewModel = FlashlightViewModel(controller, store)
+        val initial = viewModel.uiState.value
+        assertTrue(initial.usesScreenFill)
+        assertTrue(initial.usesScreenOnly)
+        assertFalse(initial.supportsBrightness)
+        assertEquals(LightSource.SCREEN, initial.lightSource)
+        assertEquals(ScreenLightPreset.RED, initial.screenLightPreset)
+        assertEquals(30, initial.brightnessPercent)
+        assertEquals(100, initial.defaultBrightnessPercent)
+        assertTrue(controller.turnOnLevels.isEmpty())
+
+        viewModel.onPowerClick()
+        val on = viewModel.uiState.value
+        assertTrue(on.isOn)
+        assertTrue(on.isLit)
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertFalse(controller.hardwareOn)
+        assertTrue(store.torchState.active)
+        assertTrue(store.torchState.screenFill)
+        assertEquals(30, store.torchState.screenFillPercent)
+
+        // 屏幕补光独立运行时忽略硬件回调，保持开启。
+        controller.emit(TorchEvent.Unavailable)
+        controller.emit(TorchEvent.ModeChanged(false))
+        assertTrue(viewModel.uiState.value.isOn)
+        assertTrue(viewModel.uiState.value.isLit)
+        assertTrue(viewModel.uiState.value.torchAvailable)
+        assertNull(viewModel.uiState.value.message)
+
+        viewModel.setBrightnessPercent(42)
+        assertEquals(42, viewModel.uiState.value.brightnessPercent)
+        assertEquals(42, store.torchState.screenFillPercent)
+        viewModel.selectBrightnessPreset(BrightnessPresetKind.LOW)
+        assertEquals(25, viewModel.uiState.value.screenFillPercent)
+        viewModel.selectBrightnessPreset(BrightnessPresetKind.HIGH)
+        assertEquals(100, viewModel.uiState.value.screenFillPercent)
+        viewModel.adjustBrightnessBy(-5)
+        assertEquals(95, viewModel.uiState.value.brightnessPercent)
+        assertEquals(95, store.torchState.screenFillPercent)
+
+        val savesBeforePreset = store.settingsSaves
+        viewModel.setScreenLightPreset(ScreenLightPreset.BLUE)
+        assertEquals(ScreenLightPreset.BLUE, viewModel.uiState.value.screenLightPreset)
+        assertEquals(ScreenLightPreset.BLUE, store.settings.screenLightPreset)
+        assertEquals(savesBeforePreset + 1, store.settingsSaves)
+        viewModel.setScreenLightPreset(ScreenLightPreset.BLUE)
+        assertEquals(savesBeforePreset + 1, store.settingsSaves)
+
+        // 运行中切回硬件：熄灭旧来源后点亮闪光灯档位；再切回屏幕补光只熄灭硬件。
+        viewModel.setScreenFillEnabled(false)
+        val hardware = viewModel.uiState.value
+        assertTrue(hardware.usesScreenOnly.not())
+        assertFalse(hardware.usesScreenFill)
+        assertTrue(hardware.supportsBrightness)
+        assertEquals(LightSource.FLASH, hardware.lightSource)
+        assertTrue(hardware.isOn)
+        assertTrue(hardware.isLit)
+        assertEquals(listOf(4), controller.turnOnLevels)
+        assertTrue(controller.hardwareOn)
+        assertEquals(75, hardware.brightnessPercent)
+        assertFalse(store.torchState.screenFill)
+        assertTrue(store.settings.screenFillEnabled.not())
+
+        viewModel.setScreenFillEnabled(true)
+        val screen = viewModel.uiState.value
+        assertTrue(screen.usesScreenOnly)
+        assertEquals(LightSource.SCREEN, screen.lightSource)
+        assertTrue(screen.isOn)
+        assertTrue(screen.isLit)
+        assertEquals(1, controller.turnOffCalls)
+        assertFalse(controller.hardwareOn)
+        assertEquals(listOf(4), controller.turnOnLevels)
+        assertEquals(95, screen.brightnessPercent)
+        assertTrue(store.torchState.screenFill)
+        assertEquals(95, store.torchState.screenFillPercent)
+
+        // 手动屏幕补光快照重启后无硬件调用地恢复，并保留颜色预设。
+        val restoreController = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        )
+        val restored = FlashlightViewModel(restoreController, store)
+        val restoredState = restored.uiState.value
+        assertTrue(restoredState.isOn)
+        assertTrue(restoredState.isLit)
+        assertTrue(restoredState.usesScreenOnly)
+        assertEquals(LightSource.SCREEN, restoredState.lightSource)
+        assertEquals(ScreenLightPreset.BLUE, restoredState.screenLightPreset)
+        assertEquals(95, restoredState.brightnessPercent)
+        assertTrue(restoreController.turnOnLevels.isEmpty())
+    }
+
+    @Test
+    fun `manual screen fill handles source switch during blinking and failures`() {
+        val controller = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        )
+        val store = FakeFlashlightStore()
+        val viewModel = FlashlightViewModel(controller, store)
+        viewModel.onPowerClick()
+        assertEquals(listOf(1), controller.turnOnLevels)
+        assertTrue(controller.hardwareOn)
+
+        viewModel.setSosEnabled(true)
+        viewModel.setScreenFillEnabled(true)
+        val switching = viewModel.uiState.value
+        assertTrue(switching.isOn)
+        assertTrue(switching.isSos)
+        assertFalse(switching.isLit)
+        assertTrue(switching.usesScreenOnly)
+        assertEquals(1, controller.turnOffCalls)
+        assertFalse(controller.hardwareOn)
+        assertTrue(store.torchState.screenFill)
+
+        val steps = SosPattern.steps(SosSpeed.STANDARD)
+        repeat(2) { index ->
+            assertEquals(steps[index % steps.size].durationMs, viewModel.performNextSosStep())
+            assertEquals(steps[index % steps.size].lit, viewModel.uiState.value.isLit)
+        }
+        assertEquals(listOf(1), controller.turnOnLevels)
+        assertEquals(1, controller.turnOffCalls)
+
+        viewModel.setScreenFillEnabled(false)
+        val backToHardware = viewModel.uiState.value
+        assertFalse(backToHardware.usesScreenOnly)
+        assertTrue(backToHardware.isSos)
+        assertFalse(backToHardware.isLit)
+        assertEquals(listOf(1), controller.turnOnLevels)
+        val firstStep = steps.first()
+        val turnOnsBefore = controller.turnOnLevels.size
+        val turnOffsBefore = controller.turnOffCalls
+        assertEquals(firstStep.durationMs, viewModel.performNextSosStep())
+        assertEquals(firstStep.lit, viewModel.uiState.value.isLit)
+        if (firstStep.lit) {
+            assertEquals(listOf(1, 1), controller.turnOnLevels)
+            assertTrue(controller.hardwareOn)
+        } else {
+            assertEquals(turnOnsBefore, controller.turnOnLevels.size)
+            assertEquals(turnOffsBefore + 1, controller.turnOffCalls)
+        }
+
+        // 来源切换硬件调用失败时保持原来源与原状态并提示。
+        val failController = FakeTorchController(
+            capabilities(supportsBrightness = true, maxLevel = 5, defaultLevel = 3),
+        )
+        val failStore = FakeFlashlightStore()
+        val failViewModel = FlashlightViewModel(failController, failStore)
+        failViewModel.onPowerClick()
+        failController.turnOffResult = false
+        failViewModel.setScreenFillEnabled(true)
+        val turnOffFailed = failViewModel.uiState.value
+        assertEquals(FlashlightMessage.TURN_OFF_FAILED, turnOffFailed.message)
+        assertFalse(turnOffFailed.usesScreenOnly)
+        assertTrue(turnOffFailed.isOn)
+        assertFalse(failStore.settings.screenFillEnabled)
+        assertTrue(failController.hardwareOn)
+
+        failController.turnOffResult = true
+        failViewModel.setScreenFillEnabled(true)
+        assertTrue(failViewModel.uiState.value.usesScreenOnly)
+        assertFalse(failController.hardwareOn)
+        failController.turnOnResult = false
+        failViewModel.setScreenFillEnabled(false)
+        val turnOnFailed = failViewModel.uiState.value
+        assertEquals(FlashlightMessage.TURN_ON_FAILED, turnOnFailed.message)
+        assertTrue(turnOnFailed.usesScreenOnly)
+        assertTrue(turnOnFailed.isOn)
+        assertTrue(failStore.settings.screenFillEnabled)
+
+        failController.turnOnResult = true
+        failViewModel.setScreenFillEnabled(false)
+        assertFalse(failViewModel.uiState.value.usesScreenOnly)
+        assertTrue(failController.hardwareOn)
+        assertFalse(failStore.settings.screenFillEnabled)
     }
 
     @Test
@@ -1540,24 +1798,34 @@ class FlashlightViewModelTest {
     }
 
     @Test
-    fun `quick action without flash reports no flash and leaves hardware untouched`() {
+    fun `quick action without flash uses screen fill and leaves hardware untouched`() {
         val controller = FakeTorchController(capabilities(hasFlash = false))
         val store = FakeFlashlightStore()
         val viewModel = FlashlightViewModel(controller, store)
 
         viewModel.executeQuickAction(QuickAction.TurnOn)
         val state = viewModel.uiState.value
-        assertFalse(state.isOn)
-        assertEquals(FlashlightMessage.NO_FLASH, state.message)
+        assertTrue(state.isOn)
+        assertTrue(state.isLit)
+        assertNull(state.message)
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertFalse(controller.hardwareOn)
+
+        viewModel.executeQuickAction(QuickAction.SetBrightnessPercent(45))
+        assertEquals(45, viewModel.uiState.value.brightnessPercent)
+        assertEquals(45, store.torchState.screenFillPercent)
+
+        viewModel.executeQuickAction(QuickAction.ToggleSos)
+        assertTrue(viewModel.uiState.value.isSos)
+        val stepDuration = viewModel.performNextSosStep()
+        assertTrue(stepDuration > 0L)
         assertTrue(controller.turnOnLevels.isEmpty())
 
-        viewModel.setStrobeEnabled(true)
-        assertEquals(FlashlightMessage.NO_FLASH, viewModel.uiState.value.message)
-        assertFalse(viewModel.uiState.value.isStrobe)
-        assertEquals(0L, viewModel.performNextStrobeStep())
-        assertTrue(controller.turnOnLevels.isEmpty())
+        viewModel.executeQuickAction(QuickAction.TurnOff)
+        assertFalse(viewModel.uiState.value.isOn)
+        assertFalse(store.torchState.active)
 
-        // 无闪光灯设备上的过期爆闪快照会被清理。
+        // 无闪光灯设备上的有效爆闪快照按屏幕补光恢复，不触碰硬件。
         val strobeStore = FakeFlashlightStore(
             torchState = SavedTorchState(
                 active = true,
@@ -1568,8 +1836,15 @@ class FlashlightViewModelTest {
             ),
         )
         val strobeViewModel = FlashlightViewModel(controller, strobeStore)
-        assertFalse(strobeViewModel.uiState.value.isStrobe)
-        assertEquals(SavedTorchState(brightnessLevel = 1), strobeStore.torchState)
+        val restored = strobeViewModel.uiState.value
+        assertTrue(restored.isOn)
+        assertTrue(restored.isStrobe)
+        assertEquals(StrobeMode.BEACON, restored.strobeMode)
+        assertEquals(15, restored.strobeFrequencyTenths)
+        assertTrue(strobeViewModel.performNextStrobeStep() > 0L)
+        assertTrue(controller.turnOnLevels.isEmpty())
+        assertTrue(strobeStore.torchState.active)
+        assertTrue(strobeStore.torchState.screenFill)
     }
 
     @Test

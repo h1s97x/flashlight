@@ -45,6 +45,18 @@
     <string name="stage_brightness_value">亮度 %1$d%%</string>
     <string name="stage_fill_value">屏幕补光 %1$d%%</string>
     <string name="stage_screen_fill_notice">当前机型不支持闪光灯调光，已切换屏幕补光</string>
+    <string name="stage_screen_fill_notice_no_flash">当前设备没有闪光灯，已使用屏幕补光</string>
+    <string name="stage_screen_fill_notice_manual">已切换为屏幕补光，不会点亮闪光灯</string>
+    <string name="stage_source_flash">闪光灯</string>
+    <string name="stage_source_screen">屏幕补光</string>
+    <string name="stage_source_selector_desc">选择照明来源</string>
+    <string name="screen_color_white">白</string>
+    <string name="screen_color_warm">暖</string>
+    <string name="screen_color_cool">冷</string>
+    <string name="screen_color_red">红</string>
+    <string name="screen_color_green">绿</string>
+    <string name="screen_color_blue">蓝</string>
+    <string name="screen_color_amber">琥珀</string>
     <string name="stage_arc_slider">亮度调节滑杆</string>
     <string name="stage_arc_slider_desc">当前亮度 %1$d%%，上下拖动调节，松手吸附档位</string>
     <string name="stage_hint">拖动弧线或按音量键调节亮度 · 双击回默认 · 长按最亮</string>
@@ -91,6 +103,12 @@
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
+    <string name="settings_section_light">照明与补光</string>
+    <string name="settings_light_source_title">照明来源</string>
+    <string name="settings_light_source_desc">多级调光设备可独立选择闪光灯或屏幕补光；无闪光灯或单级闪光灯设备自动使用屏幕补光，不点亮硬件闪光灯。</string>
+    <string name="settings_light_source_forced">当前设备自动使用屏幕补光（无闪光灯或闪光灯不支持多级调光）。</string>
+    <string name="settings_screen_color_title">屏幕补光颜色</string>
+    <string name="settings_screen_color_desc">选择补光面的色调，红 / 绿 / 蓝等彩光适合夜视或氛围照明。</string>
     <string name="settings_section_behavior">使用行为</string>
     <string name="settings_auto_off_title">离开应用时自动关闭</string>
     <string name="settings_auto_off_desc">开启后，切到后台或锁屏会自动熄灭常亮并停止 SOS / 爆闪；关闭则常亮保持，SOS / 爆闪在后台继续闪烁并显示通知，可从通知栏随时关闭。</string>
@@ -101,7 +119,7 @@
     <string name="settings_about_name">应用名称</string>
     <string name="settings_about_version">当前版本</string>
     <string name="settings_about_source">照明来源</string>
-    <string name="settings_about_source_value">系统摄像头闪光灯（CameraManager）</string>
+    <string name="settings_about_source_value">系统闪光灯（CameraManager）与屏幕补光</string>
     <string name="settings_privacy_title">隐私说明</string>
     <string name="settings_privacy_body">本应用不申请相机或网络权限，不收集、不上传任何数据；所有设置与手电筒状态仅保存在本机。</string>
 

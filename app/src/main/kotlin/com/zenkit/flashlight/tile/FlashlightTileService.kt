@@ -56,7 +56,7 @@ class FlashlightTileService : TileService() {
 
     private fun updateTile(state: FlashlightUiState) {
         val tile = qsTile ?: return
-        val unavailable = !state.hasFlash || !state.torchAvailable
+        val unavailable = !state.canUseTorch
         tile.label = getString(R.string.tile_label)
         tile.state = when {
             unavailable -> Tile.STATE_UNAVAILABLE

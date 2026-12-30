@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.zenkit.flashlight.BuildConfig
 import com.zenkit.flashlight.R
+import com.zenkit.flashlight.domain.ScreenLightPreset
 import com.zenkit.flashlight.domain.SosSpeed
 import com.zenkit.flashlight.domain.ThemeMode
 import com.zenkit.flashlight.ui.FlashlightUiState
@@ -32,6 +33,7 @@ import com.zenkit.flashlight.ui.components.BackGlyph
 import com.zenkit.flashlight.ui.components.CircleIconButton
 import com.zenkit.flashlight.ui.components.FlashlightCard
 import com.zenkit.flashlight.ui.components.InfoRow
+import com.zenkit.flashlight.ui.components.ScreenColorPresetRow
 import com.zenkit.flashlight.ui.components.SectionLabel
 import com.zenkit.flashlight.ui.components.SegmentedControl
 import com.zenkit.flashlight.ui.components.ToggleRow
@@ -39,11 +41,13 @@ import com.zenkit.flashlight.ui.components.staggeredEntrance
 import com.zenkit.flashlight.ui.labelRes
 import com.zenkit.flashlight.ui.theme.FlashlightDesign
 
-/** 设置页：深色模式、离场自动关闭、SOS 节奏与关于 / 隐私说明。 */
+/** 设置页：深色模式、照明来源与屏幕补光颜色、离场自动关闭、SOS 节奏与关于 / 隐私说明。 */
 @Composable
 fun SettingsScreen(
     state: FlashlightUiState,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onScreenFillEnabledChange: (Boolean) -> Unit,
+    onScreenLightPresetChange: (ScreenLightPreset) -> Unit,
     onAutoOffOnExitChange: (Boolean) -> Unit,
     onSosSpeedChange: (SosSpeed) -> Unit,
     onBack: () -> Unit,
@@ -55,6 +59,10 @@ fun SettingsScreen(
     val speeds = SosSpeed.entries
     val themeLabels = themeModes.map { stringResource(it.labelRes()) }
     val speedLabels = speeds.map { stringResource(it.labelRes()) }
+    val sourceLabels = listOf(
+        stringResource(R.string.stage_source_flash),
+        stringResource(R.string.stage_source_screen),
+    )
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -119,15 +127,70 @@ fun SettingsScreen(
                     }
                 }
 
+                item(key = "light_label") {
+                    SectionLabel(
+                        text = stringResource(R.string.settings_section_light),
+                        modifier = Modifier.staggeredEntrance(index = 3),
+                    )
+                }
+                item(key = "light") {
+                    FlashlightCard(modifier = Modifier.staggeredEntrance(index = 4)) {
+                        Text(
+                            text = stringResource(R.string.settings_light_source_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurface,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.settings_light_source_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.mutedText,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        if (state.hasFlash && state.capabilities.supportsBrightness) {
+                            SegmentedControl(
+                                options = sourceLabels,
+                                selectedIndex = if (state.settings.screenFillEnabled) 1 else 0,
+                                onSelect = { onScreenFillEnabledChange(it == 1) },
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.settings_light_source_forced),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.mutedText,
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = stringResource(R.string.settings_screen_color_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.onSurface,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.settings_screen_color_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.mutedText,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        ScreenColorPresetRow(
+                            selected = state.screenLightPreset,
+                            onSelect = onScreenLightPresetChange,
+                            contentColor = colors.onSurface,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
                 item(key = "behavior_label") {
                     SectionLabel(
                         text = stringResource(R.string.settings_section_behavior),
-                        modifier = Modifier.staggeredEntrance(index = 3),
+                        modifier = Modifier.staggeredEntrance(index = 5),
                     )
                 }
                 item(key = "behavior") {
                     FlashlightCard(
-                        modifier = Modifier.staggeredEntrance(index = 4),
+                        modifier = Modifier.staggeredEntrance(index = 6),
                         contentPadding = 0.dp,
                     ) {
                         ToggleRow(
@@ -142,11 +205,11 @@ fun SettingsScreen(
                 item(key = "sos_label") {
                     SectionLabel(
                         text = stringResource(R.string.settings_section_sos),
-                        modifier = Modifier.staggeredEntrance(index = 5),
+                        modifier = Modifier.staggeredEntrance(index = 7),
                     )
                 }
                 item(key = "sos") {
-                    FlashlightCard(modifier = Modifier.staggeredEntrance(index = 6)) {
+                    FlashlightCard(modifier = Modifier.staggeredEntrance(index = 8)) {
                         Text(
                             text = stringResource(R.string.settings_sos_speed_title),
                             style = MaterialTheme.typography.titleMedium,
@@ -170,12 +233,12 @@ fun SettingsScreen(
                 item(key = "about_label") {
                     SectionLabel(
                         text = stringResource(R.string.settings_section_about),
-                        modifier = Modifier.staggeredEntrance(index = 7),
+                        modifier = Modifier.staggeredEntrance(index = 9),
                     )
                 }
                 item(key = "about") {
                     FlashlightCard(
-                        modifier = Modifier.staggeredEntrance(index = 8),
+                        modifier = Modifier.staggeredEntrance(index = 10),
                         contentPadding = 8.dp,
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -200,11 +263,11 @@ fun SettingsScreen(
                 item(key = "privacy_label") {
                     SectionLabel(
                         text = stringResource(R.string.settings_privacy_title),
-                        modifier = Modifier.staggeredEntrance(index = 9),
+                        modifier = Modifier.staggeredEntrance(index = 11),
                     )
                 }
                 item(key = "privacy") {
-                    FlashlightCard(modifier = Modifier.staggeredEntrance(index = 10)) {
+                    FlashlightCard(modifier = Modifier.staggeredEntrance(index = 12)) {
                         Text(
                             text = stringResource(R.string.settings_privacy_body),
                             style = MaterialTheme.typography.bodySmall,

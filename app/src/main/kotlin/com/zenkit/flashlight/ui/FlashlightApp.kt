@@ -107,8 +107,8 @@ private fun FlashlightContent(
         }
     }
 
-    // 屏幕补光降级模式：手电筒开启时把当前窗口亮度拉到最高（不申请 WRITE_SETTINGS），
-    // 关闭或离开时恢复系统默认亮度。
+    // 屏幕补光模式：手电筒开启时把当前窗口亮度拉到最高（不申请 WRITE_SETTINGS），
+    // 补光面颜色与 SOS 明暗节奏由主界面绘制；关闭或离开时恢复系统默认亮度。
     val fillActive = state.usesScreenFill && state.isOn
     DisposableEffect(view, fillActive) {
         val window = (view.context as? Activity)?.window
@@ -160,6 +160,7 @@ private fun FlashlightContent(
         isSos = state.isSos,
         isStrobe = state.isStrobe,
         strobeMode = state.strobeMode,
+        screenOnly = state.usesScreenOnly,
     )
     LaunchedEffect(widgetState) {
         FlashlightWidgetUpdater.updateAll(context)
@@ -207,6 +208,8 @@ private fun FlashlightContent(
                     onPowerClick = viewModel::onPowerClick,
                     onSosEnabledChange = viewModel::setSosEnabled,
                     onStrobeEnabledChange = viewModel::setStrobeEnabled,
+                    onScreenFillEnabledChange = viewModel::setScreenFillEnabled,
+                    onScreenLightPresetChange = viewModel::setScreenLightPreset,
                     onStrobeModeChange = viewModel::setStrobeMode,
                     onStrobeFrequencyStep = viewModel::adjustStrobeFrequency,
                     onBrightnessPreview = viewModel::previewBrightnessPercent,
@@ -221,6 +224,8 @@ private fun FlashlightContent(
                 FlashlightScreen.SETTINGS -> SettingsScreen(
                     state = state,
                     onThemeModeChange = viewModel::setThemeMode,
+                    onScreenFillEnabledChange = viewModel::setScreenFillEnabled,
+                    onScreenLightPresetChange = viewModel::setScreenLightPreset,
                     onAutoOffOnExitChange = viewModel::setAutoOffOnExit,
                     onSosSpeedChange = viewModel::setSosSpeed,
                     onBack = { screen = FlashlightScreen.MAIN },

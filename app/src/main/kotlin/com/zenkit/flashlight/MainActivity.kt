@@ -26,12 +26,13 @@ class MainActivity : ComponentActivity() {
     /**
      * 在 Activity 层拦截音量键，用作出界面的亮度微调：
      * 每次按下（含长按连发）增减 [BrightnessScale.VOLUME_STEP_PERCENT]%，并消费按下 / 抬起事件，
-     * 避免同时触发系统音量调节。设备没有闪光灯时不拦截，保留系统音量键行为。
+     * 避免同时触发系统音量调节。无闪光灯设备仍可通过屏幕补光调节亮度。
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val isVolumeKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
             event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-        if (isVolumeKey && viewModel.uiState.value.hasFlash) {
+        val state = viewModel.uiState.value
+        if (isVolumeKey && (state.hasFlash || state.usesScreenOnly)) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 val delta = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
                     BrightnessScale.VOLUME_STEP_PERCENT

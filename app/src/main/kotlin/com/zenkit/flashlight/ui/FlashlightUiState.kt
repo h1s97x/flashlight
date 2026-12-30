@@ -4,6 +4,8 @@ import com.zenkit.flashlight.domain.BrightnessPresetTarget
 import com.zenkit.flashlight.domain.BrightnessPresets
 import com.zenkit.flashlight.domain.BrightnessScale
 import com.zenkit.flashlight.domain.FlashlightSettings
+import com.zenkit.flashlight.domain.LightSource
+import com.zenkit.flashlight.domain.ScreenLightPreset
 import com.zenkit.flashlight.domain.StrobeMode
 import com.zenkit.flashlight.domain.StrobePattern
 import com.zenkit.flashlight.hardware.TorchCapabilities
@@ -36,7 +38,7 @@ data class FlashlightUiState(
     /** 闪光灯是否可用；被相机占用或系统标记不可用时为 false，恢复后回到 true。 */
     val torchAvailable: Boolean = true,
     val brightnessLevel: Int = 1,
-    /** 屏幕补光降级模式下的亮度百分比（0..100），仅在设备不支持多级闪光灯调光时生效。 */
+    /** 屏幕补光模式下的亮度百分比（0..100）。 */
     val screenFillPercent: Int = 100,
     /** 定时关闭选中的总秒数；0 表示未启用定时。 */
     val timerTotalSeconds: Int = 0,
@@ -49,11 +51,31 @@ data class FlashlightUiState(
     val messageId: Long = 0L,
 ) {
     val hasFlash: Boolean get() = capabilities.hasFlash
-    val supportsBrightness: Boolean get() = capabilities.hasFlash && capabilities.supportsBrightness
-    val canUseTorch: Boolean get() = hasFlash && torchAvailable
 
-    /** 有闪光灯但硬件不支持多级调光时，改用屏幕补光降级模式。 */
-    val usesScreenFill: Boolean get() = hasFlash && !capabilities.supportsBrightness
+    /** 当前是否使用屏幕补光：无闪光灯、手动开启补光，或单级闪光灯自动降级。 */
+    val usesScreenFill: Boolean
+        get() = !hasFlash || settings.screenFillEnabled || (hasFlash && !capabilities.supportsBrightness)
+
+    /**
+     * 是否只驱动屏幕补光而不触碰硬件闪光灯：无闪光灯或用户手动选择屏幕补光时为 true；
+     * 单级闪光灯未手动选择时仍沿用旧降级逻辑（同时打开闪光灯与补光面）。
+     */
+    val usesScreenOnly: Boolean
+        get() = !hasFlash || (hasFlash && settings.screenFillEnabled)
+
+    /** 当前灯光来源；单级闪光灯自动降级仍按屏幕补光面展示。 */
+    val lightSource: LightSource
+        get() = if (usesScreenFill) LightSource.SCREEN else LightSource.FLASH
+
+    /** 屏幕补光颜色预设。 */
+    val screenLightPreset: ScreenLightPreset get() = settings.screenLightPreset
+
+    /** 是否支持调光：使用屏幕补光时按 0..100 补光百分比调光，否则需硬件多级能力。 */
+    val supportsBrightness: Boolean
+        get() = hasFlash && !usesScreenFill && capabilities.supportsBrightness
+
+    /** 当前来源是否可用：仅屏幕补光时始终可用，使用闪光灯时需存在且未被占用。 */
+    val canUseTorch: Boolean get() = usesScreenOnly || (hasFlash && torchAvailable)
 
     /** 当前亮度百分比（0..100）：多级调光按硬件档位换算，降级模式使用屏幕补光百分比。 */
     val brightnessPercent: Int

@@ -3,6 +3,7 @@ package com.zenkit.flashlight.ui
 import com.zenkit.flashlight.R
 import com.zenkit.flashlight.domain.AutoOffTimer
 import com.zenkit.flashlight.domain.BrightnessPresetKind
+import com.zenkit.flashlight.domain.ScreenLightPreset
 import com.zenkit.flashlight.domain.SosSpeed
 import com.zenkit.flashlight.domain.ThemeMode
 
@@ -12,6 +13,16 @@ fun BrightnessPresetKind.labelRes(): Int = when (this) {
     BrightnessPresetKind.MEDIUM -> R.string.brightness_medium
     BrightnessPresetKind.HIGH -> R.string.brightness_high
 }
+fun ScreenLightPreset.labelRes(): Int = when (this) {
+    ScreenLightPreset.WHITE -> R.string.screen_color_white
+    ScreenLightPreset.WARM -> R.string.screen_color_warm
+    ScreenLightPreset.COOL -> R.string.screen_color_cool
+    ScreenLightPreset.RED -> R.string.screen_color_red
+    ScreenLightPreset.GREEN -> R.string.screen_color_green
+    ScreenLightPreset.BLUE -> R.string.screen_color_blue
+    ScreenLightPreset.AMBER -> R.string.screen_color_amber
+}
+
 fun SosSpeed.labelRes(): Int = when (this) {
     SosSpeed.SLOW -> R.string.sos_speed_slow
     SosSpeed.STANDARD -> R.string.sos_speed_standard

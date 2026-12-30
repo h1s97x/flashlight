@@ -396,7 +396,7 @@ fun BrightnessStage(
                 .semantics { contentDescription = iconDescription }
                 .clickableWithBounce(
                     interactionSource = iconInteraction,
-                    enabled = state.hasFlash,
+                    enabled = state.canUseTorch,
                     pressedScale = 0.88f,
                     haptic = haptics,
                     role = Role.Button,

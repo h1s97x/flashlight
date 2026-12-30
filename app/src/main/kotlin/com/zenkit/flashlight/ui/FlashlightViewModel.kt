@@ -10,6 +10,7 @@ import com.zenkit.flashlight.domain.BrightnessScale
 import com.zenkit.flashlight.domain.FlashlightSettings
 import com.zenkit.flashlight.domain.QuickAction
 import com.zenkit.flashlight.domain.SavedTorchState
+import com.zenkit.flashlight.domain.ScreenLightPreset
 import com.zenkit.flashlight.domain.SosPattern
 import com.zenkit.flashlight.domain.SosSpeed
 import com.zenkit.flashlight.domain.StrobeMode
@@ -43,23 +44,18 @@ class FlashlightViewModel(
 
     init {
         val saved = initialSavedState
-        if (capabilities.hasFlash) {
-            if (saved.hasExpiredTimer(initialClockMillis)) {
-                // 进程不在期间定时已经到点：尊重自动关闭，不再把照明重新点亮，并清掉过期快照。
-                store.saveTorchState(
-                    SavedTorchState(
-                        active = false,
-                        sos = false,
-                        brightnessLevel = _uiState.value.brightnessLevel,
-                        screenFillPercent = _uiState.value.screenFillPercent,
-                    ),
-                )
-            } else {
-                restore(saved)
-            }
-        } else if (saved.active || saved.sos || saved.strobe) {
-            // 无闪光灯设备上不保留过期的“开启”快照。
-            store.saveTorchState(SavedTorchState(brightnessLevel = 1))
+        if (saved.hasExpiredTimer(initialClockMillis)) {
+            // 进程不在期间定时已经到点：尊重自动关闭，不再把照明重新点亮，并清掉过期快照。
+            store.saveTorchState(
+                SavedTorchState(
+                    active = false,
+                    sos = false,
+                    brightnessLevel = _uiState.value.brightnessLevel,
+                    screenFillPercent = _uiState.value.screenFillPercent,
+                ),
+            )
+        } else {
+            restore(saved)
         }
         controller.bind(::onTorchEvent)
     }
@@ -68,11 +64,10 @@ class FlashlightViewModel(
         val supports = capabilities.hasFlash && capabilities.supportsBrightness
         val maxLevel = if (supports) capabilities.maxBrightnessLevel.coerceAtLeast(1) else 1
         val initialLevel = if (supports) saved.brightnessLevel.coerceIn(1, maxLevel) else 1
-        val initialFillPercent = if (capabilities.hasFlash && !supports) {
-            saved.screenFillPercent.coerceIn(BrightnessScale.MIN_PERCENT, BrightnessScale.MAX_PERCENT)
-        } else {
-            BrightnessScale.MAX_PERCENT
-        }
+        val initialFillPercent = saved.screenFillPercent.coerceIn(
+            BrightnessScale.MIN_PERCENT,
+            BrightnessScale.MAX_PERCENT,
+        )
         val savedTotal = saved.timerTotalSeconds.coerceIn(1, MAX_TIMER_MINUTES * 60)
         val timerExpired = saved.hasExpiredTimer(now)
         val restoredTimer = saved.active && !timerExpired && saved.timerEndsAtMillis > now
@@ -140,6 +135,22 @@ class FlashlightViewModel(
             persistTorchState()
             return
         }
+        if (_uiState.value.usesScreenOnly) {
+            sosStepIndex = 0
+            strobeStepIndex = 0
+            _uiState.update {
+                it.copy(
+                    isOn = true,
+                    isSos = false,
+                    isStrobe = false,
+                    isLit = true,
+                    sosStep = -1,
+                    brightnessLevel = level,
+                )
+            }
+            persistTorchState()
+            return
+        }
         if (controller.turnOn(level)) {
             sosStepIndex = 0
             strobeStepIndex = 0
@@ -168,8 +179,8 @@ class FlashlightViewModel(
     /** 主按钮：在关闭 / 常亮之间切换；SOS 或爆闪运行中点击会整体关闭。 */
     fun onPowerClick() {
         val state = _uiState.value
-        if (!state.hasFlash) {
-            showMessage(FlashlightMessage.NO_FLASH)
+        if (!state.canUseTorch) {
+            showMessage(if (state.hasFlash) FlashlightMessage.TORCH_UNAVAILABLE else FlashlightMessage.NO_FLASH)
             return
         }
         if (state.isBlinking) {
@@ -180,15 +191,27 @@ class FlashlightViewModel(
             turnOffSteady()
             return
         }
-        if (!state.torchAvailable) {
-            showMessage(FlashlightMessage.TORCH_UNAVAILABLE)
-            return
-        }
         turnOnSteady()
     }
 
     private fun turnOnSteady() {
-        val level = _uiState.value.brightnessLevel
+        val state = _uiState.value
+        val level = state.brightnessLevel
+        if (state.usesScreenOnly) {
+            sosStepIndex = 0
+            strobeStepIndex = 0
+            _uiState.update {
+                it.copy(
+                    isOn = true,
+                    isSos = false,
+                    isStrobe = false,
+                    isLit = true,
+                    sosStep = -1,
+                )
+            }
+            persistTorchState()
+            return
+        }
         if (controller.turnOn(level)) {
             sosStepIndex = 0
             strobeStepIndex = 0
@@ -215,7 +238,7 @@ class FlashlightViewModel(
     }
 
     private fun turnOffSteady() {
-        if (controller.turnOff()) {
+        if (_uiState.value.usesScreenOnly || controller.turnOff()) {
             sosStepIndex = 0
             strobeStepIndex = 0
             _uiState.update {
@@ -231,7 +254,7 @@ class FlashlightViewModel(
 
     /** 停止 SOS / 爆闪闪烁并关闭照明；无法确认熄灭时保留原状态并提示。 */
     private fun stopBlinking() {
-        if (!controller.turnOff()) {
+        if (!_uiState.value.usesScreenOnly && !controller.turnOff()) {
             // 与常亮关闭失败保持一致：不谎报已关闭，保留闪烁状态让下一步继续尝试熄灭并提示。
             showMessage(FlashlightMessage.TURN_OFF_FAILED)
             return
@@ -248,16 +271,14 @@ class FlashlightViewModel(
     /** 开关 SOS 模式；开启时立即进入运行态，由 [performNextSosStep] 驱动第一步点亮。 */
     fun setSosEnabled(enabled: Boolean) {
         val state = _uiState.value
-        if (!state.hasFlash) {
-            if (enabled) showMessage(FlashlightMessage.NO_FLASH)
+        if (!state.canUseTorch) {
+            if (enabled) {
+                showMessage(if (state.hasFlash) FlashlightMessage.TORCH_UNAVAILABLE else FlashlightMessage.NO_FLASH)
+            }
             return
         }
         if (enabled) {
             if (state.isSos) return
-            if (!state.torchAvailable) {
-                showMessage(FlashlightMessage.TORCH_UNAVAILABLE)
-                return
-            }
             sosStepIndex = 0
             strobeStepIndex = 0
             _uiState.update {
@@ -273,16 +294,14 @@ class FlashlightViewModel(
     /** 开关爆闪 / 信标模式；开启时沿用当前模式与频率，由 [performNextStrobeStep] 驱动节奏。 */
     fun setStrobeEnabled(enabled: Boolean) {
         val state = _uiState.value
-        if (!state.hasFlash) {
-            if (enabled) showMessage(FlashlightMessage.NO_FLASH)
+        if (!state.canUseTorch) {
+            if (enabled) {
+                showMessage(if (state.hasFlash) FlashlightMessage.TORCH_UNAVAILABLE else FlashlightMessage.NO_FLASH)
+            }
             return
         }
         if (enabled) {
             if (state.isStrobe) return
-            if (!state.torchAvailable) {
-                showMessage(FlashlightMessage.TORCH_UNAVAILABLE)
-                return
-            }
             sosStepIndex = 0
             strobeStepIndex = 0
             _uiState.update {
@@ -346,7 +365,9 @@ class FlashlightViewModel(
         val step = steps[stepIndex]
         sosStepIndex = (sosStepIndex + 1) % steps.size
 
-        val success = if (step.lit) {
+        val success = if (state.usesScreenOnly) {
+            true
+        } else if (step.lit) {
             controller.turnOn(state.brightnessLevel)
         } else {
             controller.turnOff()
@@ -364,7 +385,13 @@ class FlashlightViewModel(
             )
             return 0L
         }
-        _uiState.update { it.copy(isLit = step.lit, sosStep = stepIndex, torchAvailable = true) }
+        _uiState.update {
+            it.copy(
+                isLit = step.lit,
+                sosStep = stepIndex,
+                torchAvailable = if (state.usesScreenOnly) it.torchAvailable else true,
+            )
+        }
         return step.durationMs
     }
 
@@ -380,7 +407,9 @@ class FlashlightViewModel(
         val step = steps[stepIndex]
         strobeStepIndex = (strobeStepIndex + 1) % steps.size
 
-        val success = if (step.lit) {
+        val success = if (state.usesScreenOnly) {
+            true
+        } else if (step.lit) {
             controller.turnOn(state.brightnessLevel)
         } else {
             controller.turnOff()
@@ -398,7 +427,12 @@ class FlashlightViewModel(
             )
             return 0L
         }
-        _uiState.update { it.copy(isLit = step.lit, torchAvailable = true) }
+        _uiState.update {
+            it.copy(
+                isLit = step.lit,
+                torchAvailable = if (state.usesScreenOnly) it.torchAvailable else true,
+            )
+        }
         return step.durationMs
     }
 
@@ -406,7 +440,7 @@ class FlashlightViewModel(
     fun setBrightness(level: Int) {
         val state = _uiState.value
         if (!state.hasFlash) return
-        if (!capabilities.supportsBrightness) {
+        if (!state.supportsBrightness) {
             showMessage(FlashlightMessage.BRIGHTNESS_UNSUPPORTED)
             return
         }
@@ -449,7 +483,6 @@ class FlashlightViewModel(
 
     private fun applyBrightnessPercent(percent: Int, persist: Boolean, reportFailure: Boolean) {
         val state = _uiState.value
-        if (!state.hasFlash) return
         val clamped = BrightnessScale.clampPercent(percent)
         if (state.supportsBrightness) {
             val maxLevel = capabilities.maxBrightnessLevel.coerceAtLeast(1)
@@ -498,7 +531,7 @@ class FlashlightViewModel(
      */
     fun adjustBrightnessBy(deltaPercent: Int) {
         val state = _uiState.value
-        if (!state.hasFlash || deltaPercent == 0) return
+        if (deltaPercent == 0) return
         if (!state.supportsBrightness) {
             setBrightnessPercent(state.brightnessPercent + deltaPercent)
             return
@@ -596,7 +629,6 @@ class FlashlightViewModel(
     /** 通知栏“关闭”动作：停止 SOS / 爆闪或关闭常亮，并清理定时。 */
     fun stopActiveLight() {
         val state = _uiState.value
-        if (!state.hasFlash) return
         when {
             state.isBlinking -> stopBlinking()
             state.isOn -> turnOffSteady()
@@ -614,8 +646,9 @@ class FlashlightViewModel(
      * 复用与主界面相同的状态机路径，保证硬件、持久化与提示一致。
      */
     fun executeQuickAction(action: QuickAction) {
-        if (!_uiState.value.hasFlash) {
-            showMessage(FlashlightMessage.NO_FLASH)
+        val state = _uiState.value
+        if (!state.canUseTorch) {
+            showMessage(if (state.hasFlash) FlashlightMessage.TORCH_UNAVAILABLE else FlashlightMessage.NO_FLASH)
             return
         }
         when (action) {
@@ -626,7 +659,11 @@ class FlashlightViewModel(
                 val current = _uiState.value
                 when {
                     current.isOn -> Unit
-                    !current.torchAvailable -> showMessage(FlashlightMessage.TORCH_UNAVAILABLE)
+                    !current.canUseTorch -> {
+                        showMessage(
+                            if (current.hasFlash) FlashlightMessage.TORCH_UNAVAILABLE else FlashlightMessage.NO_FLASH,
+                        )
+                    }
                     else -> turnOnSteady()
                 }
             }
@@ -653,7 +690,7 @@ class FlashlightViewModel(
             return
         }
         if (!state.canUseTorch) {
-            showMessage(FlashlightMessage.TORCH_UNAVAILABLE)
+            showMessage(if (state.hasFlash) FlashlightMessage.TORCH_UNAVAILABLE else FlashlightMessage.NO_FLASH)
             return
         }
         if (!state.isOn) {
@@ -661,6 +698,50 @@ class FlashlightViewModel(
             if (!_uiState.value.isOn) return
         }
         setAutoOffTimer(minutes.coerceAtMost(MAX_TIMER_MINUTES))
+    }
+
+    /**
+     * 独立切换照明来源：多级调光设备可在闪光灯与屏幕补光间自由选择；
+     * 无闪光灯设备固定为屏幕补光。切换时若正在照明，会先熄灭旧来源的硬件再切到新来源，
+     * 闪烁中切换仅重置节奏，由服务下一步按新来源驱动。
+     */
+    fun setScreenFillEnabled(enabled: Boolean) {
+        val state = _uiState.value
+        if (!state.hasFlash) return
+        if (state.settings.screenFillEnabled == enabled) return
+        val wasScreenOnly = state.usesScreenOnly
+        val blinking = state.isBlinking
+        if (state.isOn) {
+            if (enabled && !wasScreenOnly) {
+                if (!controller.turnOff()) {
+                    showMessage(FlashlightMessage.TURN_OFF_FAILED)
+                    return
+                }
+            } else if (!enabled && wasScreenOnly && !blinking) {
+                if (!controller.turnOn(state.brightnessLevel)) {
+                    showMessage(FlashlightMessage.TURN_ON_FAILED)
+                    return
+                }
+            }
+        }
+        val newSettings = state.settings.copy(screenFillEnabled = enabled)
+        sosStepIndex = 0
+        strobeStepIndex = 0
+        _uiState.update {
+            it.copy(
+                settings = newSettings,
+                sosStep = -1,
+                isLit = if (!it.isOn || blinking) false else true,
+            )
+        }
+        store.saveSettings(newSettings)
+        if (state.isOn) persistTorchState()
+    }
+
+    /** 选择屏幕补光颜色预设；仅影响界面补光面，不立即持久化运行态快照。 */
+    fun setScreenLightPreset(preset: ScreenLightPreset) {
+        if (_uiState.value.settings.screenLightPreset == preset) return
+        updateSettings { it.copy(screenLightPreset = preset) }
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -702,7 +783,7 @@ class FlashlightViewModel(
 
     private fun onTorchEvent(event: TorchEvent) {
         val state = _uiState.value
-        if (!state.hasFlash) return
+        if (!state.hasFlash || state.usesScreenOnly) return
         when (event) {
             is TorchEvent.ModeChanged -> {
                 // SOS / 爆闪自身会高频开关灯，回调中的开关变化不代表外部操作。
@@ -780,6 +861,7 @@ class FlashlightViewModel(
                 strobe = strobeActive,
                 strobeMode = state.strobeMode,
                 strobeFrequencyTenths = StrobePattern.snap(state.strobeFrequencyTenths, state.strobeMode),
+                screenFill = state.isOn && state.usesScreenOnly,
             ),
         )
     }

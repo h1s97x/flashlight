@@ -40,6 +40,7 @@ object FlashlightWidgetUpdater {
                 isSos = state.isSos,
                 isStrobe = state.isStrobe,
                 strobeMode = state.strobeMode,
+                screenOnly = state.usesScreenOnly,
             )
         }
         ids.forEach { id ->

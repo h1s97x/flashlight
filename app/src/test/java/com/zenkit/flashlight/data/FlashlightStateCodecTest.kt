@@ -2,6 +2,7 @@ package com.zenkit.flashlight.data
 
 import com.zenkit.flashlight.domain.FlashlightSettings
 import com.zenkit.flashlight.domain.SavedTorchState
+import com.zenkit.flashlight.domain.ScreenLightPreset
 import com.zenkit.flashlight.domain.SosSpeed
 import com.zenkit.flashlight.domain.StrobeMode
 import com.zenkit.flashlight.domain.ThemeMode
@@ -19,7 +20,10 @@ class FlashlightStateCodecTest {
         values.forEach { settings ->
             assertEquals(settings, FlashlightStateCodec.decodeSettings(FlashlightStateCodec.encodeSettings(settings)))
         }
-        assertEquals("1|DARK|FAST|1", FlashlightStateCodec.encodeSettings(FlashlightSettings(ThemeMode.DARK, SosSpeed.FAST, true)))
+        assertEquals(
+            "2|DARK|FAST|1|STROBE|50|0|WARM",
+            FlashlightStateCodec.encodeSettings(FlashlightSettings(ThemeMode.DARK, SosSpeed.FAST, true)),
+        )
     }
 
     @Test
@@ -50,7 +54,10 @@ class FlashlightStateCodecTest {
         values.forEach { state ->
             assertEquals(state, FlashlightStateCodec.decodeTorchState(FlashlightStateCodec.encodeTorchState(state)))
         }
-        assertEquals("1|1|1|7", FlashlightStateCodec.encodeTorchState(SavedTorchState(true, true, 7)))
+        assertEquals(
+            "2|1|1|7|0|0|100|0|STROBE|50|0",
+            FlashlightStateCodec.encodeTorchState(SavedTorchState(true, true, 7)),
+        )
         assertEquals(1, FlashlightStateCodec.decodeTorchState("1|0|0|0").brightnessLevel)
         assertEquals(1_000, FlashlightStateCodec.decodeTorchState("1|0|0|999999").brightnessLevel)
     }
@@ -81,7 +88,7 @@ class FlashlightStateCodecTest {
     fun `torch state round trip keeps screen fill percent`() {
         val fillOnly = SavedTorchState(active = false, brightnessLevel = 3, screenFillPercent = 80)
         val fillEncoded = FlashlightStateCodec.encodeTorchState(fillOnly)
-        assertEquals("1|0|0|3|0|0|80", fillEncoded)
+        assertEquals("2|0|0|3|0|0|80|0|STROBE|50|0", fillEncoded)
         assertEquals(fillOnly, FlashlightStateCodec.decodeTorchState(fillEncoded))
 
         val timedFill = SavedTorchState(
@@ -93,10 +100,10 @@ class FlashlightStateCodecTest {
             screenFillPercent = 35,
         )
         val timedEncoded = FlashlightStateCodec.encodeTorchState(timedFill)
-        assertEquals("1|1|0|2|300|123456789|35", timedEncoded)
+        assertEquals("2|1|0|2|300|123456789|35|0|STROBE|50|0", timedEncoded)
         assertEquals(timedFill, FlashlightStateCodec.decodeTorchState(timedEncoded))
 
-        // 默认值 100 不写第 7 字段；旧快照缺字段时也回落到 100。
+        // 默认值 100 完整写入 v2 第 7 字段；旧 v1 快照缺字段时也回落到 100。
         assertEquals(100, FlashlightStateCodec.decodeTorchState("1|1|0|3").screenFillPercent)
         assertEquals(100, FlashlightStateCodec.decodeTorchState("1|1|0|3|300|123456789").screenFillPercent)
         // 越界或损坏的补光百分比忽略并回落到默认 100。
@@ -124,7 +131,7 @@ class FlashlightStateCodecTest {
             timerEndsAtMillis = 123_456_789L,
         )
         val encoded = FlashlightStateCodec.encodeTorchState(timed)
-        assertEquals("1|1|0|3|300|123456789", encoded)
+        assertEquals("2|1|0|3|300|123456789|100|0|STROBE|50|0", encoded)
         assertEquals(timed, FlashlightStateCodec.decodeTorchState(encoded))
 
         // 未启用定时的旧 4 字段格式保持兼容。
@@ -148,11 +155,11 @@ class FlashlightStateCodecTest {
     fun `strobe settings stay optional and snap frequency`() {
         // 默认爆闪 5.0Hz 仍写旧的 4 字段格式。
         assertEquals(
-            "1|SYSTEM|STANDARD|0",
+            "2|SYSTEM|STANDARD|0|STROBE|50|0|WARM",
             FlashlightStateCodec.encodeSettings(FlashlightSettings()),
         )
         assertEquals(
-            "1|DARK|FAST|1|STROBE|70",
+            "2|DARK|FAST|1|STROBE|70|0|WARM",
             FlashlightStateCodec.encodeSettings(
                 FlashlightSettings(
                     themeMode = ThemeMode.DARK,
@@ -169,7 +176,7 @@ class FlashlightStateCodecTest {
             strobeFrequencyTenths = 15,
         )
         val encoded = FlashlightStateCodec.encodeSettings(beacon)
-        assertEquals("1|LIGHT|STANDARD|0|BEACON|15", encoded)
+        assertEquals("2|LIGHT|STANDARD|0|BEACON|15|0|WARM", encoded)
         assertEquals(beacon, FlashlightStateCodec.decodeSettings(encoded))
 
         // 编码前按模式吸附步进档位；解码也会吸附非整档频率。
@@ -212,7 +219,7 @@ class FlashlightStateCodecTest {
             strobeFrequencyTenths = 50,
         )
         assertEquals(
-            "1|1|0|3|0|0|100|1|STROBE|50",
+            "2|1|0|3|0|0|100|1|STROBE|50|0",
             FlashlightStateCodec.encodeTorchState(strobeDefault),
         )
         assertEquals(
@@ -229,7 +236,7 @@ class FlashlightStateCodecTest {
             strobeFrequencyTenths = 15,
         )
         assertEquals(
-            "1|1|0|2|0|0|35|1|BEACON|15",
+            "2|1|0|2|0|0|35|1|BEACON|15|0",
             FlashlightStateCodec.encodeTorchState(beaconWithFill),
         )
         assertEquals(
@@ -247,7 +254,7 @@ class FlashlightStateCodecTest {
             strobeFrequencyTenths = 15,
         )
         assertEquals(
-            "1|1|0|1|300|123456789|100|1|BEACON|15",
+            "2|1|0|1|300|123456789|100|1|BEACON|15|0",
             FlashlightStateCodec.encodeTorchState(beaconWithTimer),
         )
         assertEquals(
@@ -273,7 +280,7 @@ class FlashlightStateCodecTest {
     fun `sos and strobe stay mutually exclusive and legacy snapshots ignore strobe defaults`() {
         // 未激活或 SOS 激活时不写爆闪尾字段，旧格式保持不变。
         assertEquals(
-            "1|0|0|3",
+            "2|0|0|3|0|0|100|0|STROBE|50|0",
             FlashlightStateCodec.encodeTorchState(
                 SavedTorchState(
                     active = false,
@@ -285,7 +292,7 @@ class FlashlightStateCodecTest {
             ),
         )
         assertEquals(
-            "1|1|1|3",
+            "2|1|1|3|0|0|100|0|STROBE|50|0",
             FlashlightStateCodec.encodeTorchState(
                 SavedTorchState(active = true, sos = true, brightnessLevel = 3, strobe = true),
             ),
@@ -335,7 +342,7 @@ class FlashlightStateCodecTest {
                 screenFillPercent = 150,
             ),
         )
-        assertEquals("1|0|1|1000", encoded)
+        assertEquals("2|0|1|1000|0|0|100|0|STROBE|50|0", encoded)
         assertEquals(
             SavedTorchState(active = false, sos = false, brightnessLevel = 1_000),
             FlashlightStateCodec.decodeTorchState(encoded),
@@ -345,7 +352,83 @@ class FlashlightStateCodecTest {
         val clampedLow = FlashlightStateCodec.encodeTorchState(
             SavedTorchState(active = true, brightnessLevel = 2, screenFillPercent = -10),
         )
-        assertEquals("1|1|0|2|0|0|0", clampedLow)
+        assertEquals("2|1|0|2|0|0|0|0|STROBE|50|0", clampedLow)
         assertEquals(0, FlashlightStateCodec.decodeTorchState(clampedLow).screenFillPercent)
+    }
+
+    @Test
+    fun `v2 settings round trip keeps screen fill source and preset`() {
+        val custom = FlashlightSettings(
+            themeMode = ThemeMode.SYSTEM,
+            sosSpeed = SosSpeed.SLOW,
+            autoOffOnExit = true,
+            strobeMode = StrobeMode.BEACON,
+            strobeFrequencyTenths = 15,
+            screenFillEnabled = true,
+            screenLightPreset = ScreenLightPreset.BLUE,
+        )
+        val encoded = FlashlightStateCodec.encodeSettings(custom)
+        assertEquals("2|SYSTEM|SLOW|1|BEACON|15|1|BLUE", encoded)
+        assertEquals(custom, FlashlightStateCodec.decodeSettings(encoded))
+        // 所有预设都能往返。
+        ScreenLightPreset.entries.forEach { preset ->
+            val settings = custom.copy(screenLightPreset = preset)
+            assertEquals(settings, FlashlightStateCodec.decodeSettings(FlashlightStateCodec.encodeSettings(settings)))
+        }
+        // v1 旧设置快照仍解码为默认关闭屏幕补光与暖色预设。
+        val legacy = FlashlightStateCodec.decodeSettings("1|DARK|FAST|1|BEACON|15")
+        assertEquals(ThemeMode.DARK, legacy.themeMode)
+        assertEquals(false, legacy.screenFillEnabled)
+        assertEquals(ScreenLightPreset.WARM, legacy.screenLightPreset)
+        // v2 结构损坏或未知预设回退默认值。
+        listOf(
+            "2|DARK|FAST|1|STROBE|50|0",
+            "2|DARK|FAST|1|STROBE|50|maybe|WARM",
+            "2|DARK|FAST|1|STROBE|50|1|RAINBOW",
+            "2|DARK|FAST|1|BEACON|25|0|WARM",
+        ).forEach { raw ->
+            assertEquals(FlashlightSettings(), FlashlightStateCodec.decodeSettings(raw), "raw=$raw")
+        }
+    }
+
+    @Test
+    fun `v2 torch state round trip keeps screen fill source and legacy v1 decoder`() {
+        val state = SavedTorchState(
+            active = true,
+            sos = false,
+            brightnessLevel = 4,
+            screenFillPercent = 55,
+            screenFill = true,
+        )
+        val encoded = FlashlightStateCodec.encodeTorchState(state)
+        assertEquals("2|1|0|4|0|0|55|0|STROBE|50|1", encoded)
+        assertEquals(state, FlashlightStateCodec.decodeTorchState(encoded))
+
+        // 未激活时屏幕补光标记归一化为 false，避免残留。
+        val inactive = SavedTorchState(active = false, brightnessLevel = 4, screenFill = true)
+        val inactiveEncoded = FlashlightStateCodec.encodeTorchState(inactive)
+        assertEquals("2|0|0|4|0|0|100|0|STROBE|50|0", inactiveEncoded)
+        assertEquals(false, FlashlightStateCodec.decodeTorchState(inactiveEncoded).screenFill)
+
+        // 旧 v1 快照的补光百分比与爆闪字段继续生效，screenFill 默认为 false。
+        val legacyFill = FlashlightStateCodec.decodeTorchState("1|0|0|3|0|0|80")
+        assertEquals(80, legacyFill.screenFillPercent)
+        assertEquals(false, legacyFill.screenFill)
+        val legacyStrobe = FlashlightStateCodec.decodeTorchState("1|1|0|2|0|0|35|1|BEACON|15")
+        assertEquals(true, legacyStrobe.strobe)
+        assertEquals(StrobeMode.BEACON, legacyStrobe.strobeMode)
+        assertEquals(false, legacyStrobe.screenFill)
+
+        // v2 缺字段、损坏字段与越界补光百分比的降级行为。
+        listOf(
+            "2|1|0|3|0|0|100|0|STROBE|50",
+            "2|yes|0|3|0|0|100|0|STROBE|50|0",
+            "2|1|0|abc|0|0|100|0|STROBE|50|0",
+        ).forEach { raw ->
+            assertEquals(SavedTorchState(), FlashlightStateCodec.decodeTorchState(raw), "raw=$raw")
+        }
+        val badFill = FlashlightStateCodec.decodeTorchState("2|0|0|3|0|0|150|0|STROBE|50|0")
+        assertEquals(100, badFill.screenFillPercent)
+        assertEquals(3, badFill.brightnessLevel)
     }
 }

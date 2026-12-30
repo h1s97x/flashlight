@@ -61,12 +61,13 @@ import androidx.compose.ui.unit.sp
 import com.zenkit.flashlight.R
 import com.zenkit.flashlight.domain.AutoOffTimer
 import com.zenkit.flashlight.domain.BrightnessPresetKind
+import com.zenkit.flashlight.domain.ScreenLightPreset
 import com.zenkit.flashlight.domain.SosPattern
 import com.zenkit.flashlight.domain.StrobeMode
 import com.zenkit.flashlight.domain.StrobePattern
 import com.zenkit.flashlight.ui.FlashlightUiState
 import com.zenkit.flashlight.ui.components.BrightnessStage
-import com.zenkit.flashlight.ui.components.FlashlightGlyph
+import com.zenkit.flashlight.ui.components.ScreenColorPresetRow
 import com.zenkit.flashlight.ui.components.SettingsGlyph
 import com.zenkit.flashlight.ui.components.TimerGlyph
 import com.zenkit.flashlight.ui.components.WarningGlyph
@@ -91,13 +92,13 @@ private val StageSosAccent = Color(0xFFFF7A6E)
 private val StageStrobeAccent = Color(0xFFFF9F43)
 private val StageTimerAccent = Color(0xFFFFC857)
 private val StageTimerContent = Color(0xFF211600)
-private val ScreenFillWarm = Color(0xFFFFDCA8)
 
 /**
  * 主界面：ColorOS 风格手电筒舞台。
  * 顶部居中状态大字，中央一张几乎占满屏的深灰大圆角卡片，卡片内自绘弧形滑杆、
  * 随亮度铺展的光束 / 光晕与底部居中的手电筒图标；保留 SOS、爆闪 / 信标、定时关闭（含倒计时）与设置入口。
- * 设备不支持多级闪光灯调光时自动切换为屏幕补光：卡片整体变为暖白 / 全白补光面并展示说明。
+ * 屏幕补光可作为独立光源使用：无闪光灯、单级闪光灯降级或手动切换后，卡片整体变为所选颜色补光面，
+ * SOS 与爆闪通过补光面明暗交替呈现而不触碰硬件闪光灯。
  */
 @Composable
 fun HomeScreen(
@@ -105,6 +106,8 @@ fun HomeScreen(
     onPowerClick: () -> Unit,
     onSosEnabledChange: (Boolean) -> Unit,
     onStrobeEnabledChange: (Boolean) -> Unit,
+    onScreenFillEnabledChange: (Boolean) -> Unit,
+    onScreenLightPresetChange: (ScreenLightPreset) -> Unit,
     onStrobeModeChange: (StrobeMode) -> Unit,
     onStrobeFrequencyStep: (Int) -> Unit,
     onBrightnessPreview: (Int) -> Unit,
@@ -115,13 +118,22 @@ fun HomeScreen(
     onTimerChange: (Int) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val fillActive = state.usesScreenFill && state.isOn
+    val preset = state.screenLightPreset
+    val fillBase = Color(preset.baseArgb)
+    val fillHighlight = Color(preset.highlightArgb)
+    val fillActive = state.usesScreenFill && state.isOn && (!state.isBlinking || state.isLit)
     val fillP = state.brightnessPercent.coerceIn(0, 100) / 100f
-    val fillColor = if (fillActive) lerp(ScreenFillWarm, Color.White, fillP) else DarkSceneTop
-    val contentColor = if (fillActive) Color(0xFF1E1A15) else Color.White
-    val cardTop = if (fillActive) lerp(ScreenFillWarm, Color.White, 0.25f + 0.75f * fillP) else DarkCardTop
-    val cardBottom = if (fillActive) lerp(ScreenFillWarm, Color(0xFFFFF4E2), fillP) else DarkCardBottom
+    val fillColor = if (fillActive) lerp(fillBase, fillHighlight, fillP) else DarkSceneTop
+    val contentColor = if (fillActive) Color(preset.contentArgb) else Color.White
+    val cardTop = if (fillActive) lerp(fillBase, fillHighlight, 0.25f + 0.75f * fillP) else DarkCardTop
+    val cardBottom = if (fillActive) lerp(fillBase, fillHighlight, fillP) else DarkCardBottom
     val cardBorder = if (fillActive) Color(0x14000000) else Color(0x18FFFFFF)
+    val fillNoticeRes = when {
+        !state.hasFlash -> R.string.stage_screen_fill_notice_no_flash
+        !state.capabilities.supportsBrightness -> R.string.stage_screen_fill_notice
+        state.settings.screenFillEnabled -> R.string.stage_screen_fill_notice_manual
+        else -> null
+    }
     val cardShape = RoundedCornerShape(36.dp)
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -156,7 +168,7 @@ fun HomeScreen(
 
                 // 被相机或其他应用占用时的提示：出现与恢复都带展开 / 收起过渡。
                 AnimatedVisibility(
-                    visible = state.hasFlash && !state.torchAvailable,
+                    visible = state.hasFlash && !state.torchAvailable && !state.usesScreenOnly,
                     enter = fadeIn(FlashlightMotion.mediumTween()) +
                         expandVertically(FlashlightMotion.mediumTween()),
                     exit = fadeOut(FlashlightMotion.fastTween()) +
@@ -169,9 +181,9 @@ fun HomeScreen(
                     )
                 }
 
-                if (state.usesScreenFill) {
+                if (fillNoticeRes != null) {
                     Text(
-                        text = stringResource(R.string.stage_screen_fill_notice),
+                        text = stringResource(fillNoticeRes),
                         modifier = Modifier.padding(top = 6.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (fillActive) contentColor.copy(alpha = 0.72f) else StageBeamWarm,
@@ -179,96 +191,110 @@ fun HomeScreen(
                     )
                 }
 
-                if (state.hasFlash) {
-                    Spacer(Modifier.height(8.dp))
-                    StageControls(
-                        state = state,
+                if (state.hasFlash && state.capabilities.supportsBrightness) {
+                    LightSourceSelector(
+                        screenFillEnabled = state.settings.screenFillEnabled,
                         contentColor = contentColor,
-                        onSosEnabledChange = onSosEnabledChange,
-                        onStrobeEnabledChange = onStrobeEnabledChange,
-                        onTimerChange = onTimerChange,
-                    )
-                    BrightnessPresetRow(
-                        state = state,
-                        contentColor = contentColor,
-                        fillActive = fillActive,
-                        onSelect = onBrightnessPreset,
+                        onScreenFillEnabledChange = onScreenFillEnabledChange,
                         modifier = Modifier.padding(top = 2.dp),
                     )
-                    AnimatedVisibility(
-                        visible = state.isStrobe,
-                        enter = fadeIn(FlashlightMotion.mediumTween()) +
-                            expandVertically(FlashlightMotion.mediumTween()),
-                        exit = fadeOut(FlashlightMotion.fastTween()) +
-                            shrinkVertically(FlashlightMotion.fastTween()),
-                    ) {
-                        StrobeControlRow(
-                            state = state,
-                            contentColor = contentColor,
-                            fillActive = fillActive,
-                            onModeChange = onStrobeModeChange,
-                            onFrequencyStep = onStrobeFrequencyStep,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = state.isSos,
-                        enter = fadeIn(FlashlightMotion.mediumTween()) +
-                            expandVertically(FlashlightMotion.mediumTween()),
-                        exit = fadeOut(FlashlightMotion.fastTween()) +
-                            shrinkVertically(FlashlightMotion.fastTween()),
-                    ) {
-                        SosRhythmRow(
-                            sosStep = state.sosStep,
-                            isLit = state.isLit,
-                            contentColor = contentColor,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                    BrightnessValueLabel(
-                        state = state,
+                }
+                if (state.usesScreenFill) {
+                    ScreenColorPresetRow(
+                        selected = state.screenLightPreset,
+                        onSelect = onScreenLightPresetChange,
                         contentColor = contentColor,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                    BrightnessStage(
-                        state = state,
-                        contentColor = contentColor,
-                        fillModeActive = fillActive,
-                        beamColor = if (fillActive) Color(0xFFFFB65C) else StageBeamWarm,
-                        onPowerClick = onPowerClick,
-                        onBrightnessPreview = onBrightnessPreview,
-                        onBrightnessCommit = onBrightnessCommit,
-                        onBrightnessMax = onBrightnessMax,
-                        onBrightnessReset = onBrightnessReset,
                         modifier = Modifier
-                            .weight(1f)
                             .fillMaxWidth()
                             .padding(top = 2.dp),
                     )
-                    if (state.isSos) {
-                        Text(
-                            text = stringResource(R.string.stage_sos_hint),
-                            modifier = Modifier.padding(bottom = 4.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = contentColor.copy(alpha = 0.52f),
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.stage_hint),
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = contentColor.copy(alpha = 0.46f),
-                        textAlign = TextAlign.Center,
-                    )
-                } else {
-                    StageEmptyState(
+                }
+
+                Spacer(Modifier.height(8.dp))
+                StageControls(
+                    state = state,
+                    contentColor = contentColor,
+                    onSosEnabledChange = onSosEnabledChange,
+                    onStrobeEnabledChange = onStrobeEnabledChange,
+                    onTimerChange = onTimerChange,
+                )
+                BrightnessPresetRow(
+                    state = state,
+                    contentColor = contentColor,
+                    fillActive = fillActive,
+                    onSelect = onBrightnessPreset,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                AnimatedVisibility(
+                    visible = state.isStrobe,
+                    enter = fadeIn(FlashlightMotion.mediumTween()) +
+                        expandVertically(FlashlightMotion.mediumTween()),
+                    exit = fadeOut(FlashlightMotion.fastTween()) +
+                        shrinkVertically(FlashlightMotion.fastTween()),
+                ) {
+                    StrobeControlRow(
+                        state = state,
                         contentColor = contentColor,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
+                        fillActive = fillActive,
+                        onModeChange = onStrobeModeChange,
+                        onFrequencyStep = onStrobeFrequencyStep,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
+                AnimatedVisibility(
+                    visible = state.isSos,
+                    enter = fadeIn(FlashlightMotion.mediumTween()) +
+                        expandVertically(FlashlightMotion.mediumTween()),
+                    exit = fadeOut(FlashlightMotion.fastTween()) +
+                        shrinkVertically(FlashlightMotion.fastTween()),
+                ) {
+                    SosRhythmRow(
+                        sosStep = state.sosStep,
+                        isLit = state.isLit,
+                        contentColor = contentColor,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                BrightnessValueLabel(
+                    state = state,
+                    contentColor = contentColor,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                BrightnessStage(
+                    state = state,
+                    contentColor = contentColor,
+                    fillModeActive = fillActive,
+                    beamColor = if (fillActive) {
+                        lerp(fillBase, fillHighlight, 0.9f)
+                    } else {
+                        StageBeamWarm
+                    },
+                    onPowerClick = onPowerClick,
+                    onBrightnessPreview = onBrightnessPreview,
+                    onBrightnessCommit = onBrightnessCommit,
+                    onBrightnessMax = onBrightnessMax,
+                    onBrightnessReset = onBrightnessReset,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                )
+                if (state.isSos) {
+                    Text(
+                        text = stringResource(R.string.stage_sos_hint),
+                        modifier = Modifier.padding(bottom = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentColor.copy(alpha = 0.52f),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.stage_hint),
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = contentColor.copy(alpha = 0.46f),
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
@@ -283,7 +309,6 @@ private fun StageHeader(
 ) {
     val title = stringResource(
         when {
-            !state.hasFlash -> R.string.stage_state_no_flash
             state.isStrobe && state.strobeMode == StrobeMode.BEACON -> R.string.stage_state_beacon
             state.isStrobe -> R.string.stage_state_strobe
             state.isOn -> R.string.stage_state_on
@@ -483,6 +508,55 @@ private fun StageControls(
                 }
             }
         }
+    }
+}
+
+/** 多级调光设备上的光源切换：在闪光灯与屏幕补光之间独立选择。 */
+@Composable
+private fun LightSourceSelector(
+    screenFillEnabled: Boolean,
+    contentColor: Color,
+    onScreenFillEnabledChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberFlashlightHaptics()
+    val description = stringResource(R.string.stage_source_selector_desc)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = description },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StagePillButton(
+            text = stringResource(R.string.stage_source_flash),
+            active = !screenFillEnabled,
+            enabled = true,
+            contentColor = contentColor,
+            activeColor = StageBeamWarm,
+            activeContentColor = StageTimerContent,
+            onClick = {
+                if (screenFillEnabled) {
+                    haptics.tick()
+                    onScreenFillEnabledChange(false)
+                }
+            },
+        )
+        Spacer(Modifier.width(8.dp))
+        StagePillButton(
+            text = stringResource(R.string.stage_source_screen),
+            active = screenFillEnabled,
+            enabled = true,
+            contentColor = contentColor,
+            activeColor = StageBeamWarm,
+            activeContentColor = StageTimerContent,
+            onClick = {
+                if (!screenFillEnabled) {
+                    haptics.tick()
+                    onScreenFillEnabledChange(true)
+                }
+            },
+        )
     }
 }
 
@@ -909,46 +983,6 @@ private fun BrightnessValueLabel(
             text = text,
             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             color = contentColor.copy(alpha = 0.62f),
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun StageEmptyState(
-    contentColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(84.dp)
-                .clip(CircleShape)
-                .background(contentColor.copy(alpha = 0.08f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            FlashlightGlyph(
-                modifier = Modifier.size(40.dp),
-                tint = contentColor.copy(alpha = 0.7f),
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = stringResource(R.string.no_flash_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = contentColor,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = stringResource(R.string.no_flash_desc),
-            modifier = Modifier.padding(horizontal = 24.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = contentColor.copy(alpha = 0.6f),
             textAlign = TextAlign.Center,
         )
     }

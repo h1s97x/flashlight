@@ -114,6 +114,40 @@ class WidgetStateMapperTest {
     }
 
     @Test
+    fun `widget state treats screen only fill as available`() {
+        assertEquals(
+            WidgetState.OFF,
+            WidgetStateMapper.stateFor(
+                hasFlash = false,
+                torchAvailable = false,
+                isOn = false,
+                isSos = false,
+                screenOnly = true,
+            ),
+        )
+        assertEquals(
+            WidgetState.ON,
+            WidgetStateMapper.stateFor(
+                hasFlash = false,
+                torchAvailable = false,
+                isOn = true,
+                isSos = false,
+                screenOnly = true,
+            ),
+        )
+        assertEquals(
+            WidgetState.SOS,
+            WidgetStateMapper.stateFor(
+                hasFlash = true,
+                torchAvailable = false,
+                isOn = true,
+                isSos = true,
+                screenOnly = true,
+            ),
+        )
+    }
+
+    @Test
     fun `widget layout switches to wide at threshold width`() {
         assertEquals(WidgetLayout.SMALL, WidgetStateMapper.layoutFor(0))
         assertEquals(WidgetLayout.SMALL, WidgetStateMapper.layoutFor(179))
