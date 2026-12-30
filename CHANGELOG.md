@@ -6,6 +6,32 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-31
+
+### Added
+
+- Quick brightness presets: low / medium / high pill chips derived from the device capabilities (hardware levels for multi-level dimming, 25% / 50% / 100% for screen-fill fallback), applied and persisted on tap; pure `BrightnessPresets` logic with unit tests.
+- App Shortcuts (`shortcuts.xml`): four static shortcuts for toggle / on / off / SOS, targeting the transparent `QuickActionActivity`.
+- Home screen widgets: 1x1 small layout (tap to toggle) and 2x1 wide layout (with an SOS button), state mapper and updater covering off / on / SOS / strobe / beacon / unavailable, driven by an internal non-exported receiver.
+- External Intent quick entry: transparent exported `QuickActionActivity` handling `TOGGLE`, `ON`, `OFF`, `SOS`, `STROBE`, `TIMER`, `BRIGHTNESS` and generic `QUICK` actions with validated extras (`TIMER_MINUTES` 0–30, `BRIGHTNESS_PERCENT` 0–100, `COMMAND`), sharing the ViewModel state machine with the UI.
+- Strobe and beacon modes: adjustable-frequency strobe (1.0–10.0Hz, step 1.0Hz, 25% duty) and beacon (0.5–2.0Hz, step 0.5Hz, 70% duty); main screen mode toggle, mode switch, frequency steppers and strong-light safety warning; foreground service drives both modes with a phase-preserving clock that skips missed beats.
+- Strobe / beacon mode and frequency are persisted in settings and active torch snapshots with backward-compatible codec fields; main UI, widget, Quick Settings tile, notification and external `STROBE` / `QUICK strobe` entry all reflect strobe / beacon state; strobe works with the auto-off timer and the "turn off on leaving" setting.
+
+### Changed
+
+- Brightness arc dragging now only previews hardware level or screen-fill percent and commits / persists once on release, cancel or accessibility `setProgress`; failed previews stay silent while failed commits keep the previous level and report an error.
+- Timer expiry now stops SOS, strobe or beacon as well as steady light; background behavior, notification text and the auto-off setting description cover strobe / beacon.
+- Release version `0.0.3` (`VERSION_NAME=0.0.3`, `VERSION_CODE=3`).
+- README / TODO document quick presets, shortcuts, widgets, external Intent contract, strobe / beacon behavior, permissions and unverified device-only items.
+
+### Tests
+
+- Added unit tests for brightness preset targets, drag-preview commit / failure paths, quick action parsing and state machine, widget state / layout mapping, strobe pattern / clock math, strobe codec backwards compatibility and ViewModel strobe / beacon state flows; 94 JVM tests total, `assembleDebug` and `ktlintCheck` pass.
+
+### Limitations
+
+- No emulator or physical-device verification this round: launcher shortcuts, widget rendering / resizing / taps, exported Intent dispatch, real strobe / beacon timing, thermal throttling, hardware brightness levels and notification / tile visuals remain unverified on device.
+
 ## [0.0.2] - 2026-12-30
 
 ### Added
