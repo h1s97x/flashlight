@@ -6,6 +6,31 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-31
+
+### Added
+
+- Independent screen fill source: multi-level devices can freely switch between hardware flashlight and screen fill from the home stage or settings; devices without a flashlight use screen fill automatically; screen-only operation drives steady light, SOS, strobe and beacon through the fill surface without touching the flashlight hardware and ignores hardware callbacks.
+- Screen light color presets: 7 ARGB presets (white / warm / cool / red / green / blue / amber) with base-to-highlight blending across the 0–100% brightness range, selectable from a horizontally scrollable accessibility-labelled swatch row on both the home stage and settings; the selected preset is persisted in settings.
+- Screen SOS and strobe: the state machine and foreground session service drive screen on / off rhythm when screen-only or when no flashlight exists; widget, Quick Settings tile, volume key brightness and main stage visuals reflect the screen source.
+- Codec v2 for settings (screen fill source and preset) and torch snapshots (screen fill source) with full v1 decoding compatibility and safe defaults for malformed records.
+
+### Changed
+
+- Source switching while lit turns off the old hardware before switching; failed hardware turn-off / turn-on keeps the previous source and state and reports an error; switching during blinking resets the rhythm for the next step.
+- No-flash devices no longer dead-end with a "no flash" error: they get a working screen fill stage, SOS, strobe, quick actions and snapshot restore; hardware-unavailable messages remain for occupied flashlights.
+- Home stage always shows the controls and fill surface with preset-derived colors; fallback notices now distinguish missing flashlight, manual screen mode and unsupported hardware dimming; settings adds a light source section and color row, and the about section mentions screen fill.
+- Release version `0.0.4` (`VERSION_NAME=0.0.4`, `VERSION_CODE=4`).
+- README / TODO document screen fill source switching, color presets, screen SOS / strobe, updated limitations and pending device verification.
+
+### Tests
+
+- Added unit tests for screen light presets / ARGB blending, v2 codec encode-decode and v1 legacy compatibility, manual screen source switching (including steady / blinking / failure paths and hardware event isolation), no-flash steady / SOS / strobe / restore flows, color preset persistence, screen-only widget states and updated quick-action no-flash behavior; 103 JVM tests total, `assembleDebug` and `ktlintCheck` pass.
+
+### Limitations
+
+- No emulator or physical-device verification this round: real preset colors and brightness, full-screen brightness heat / glare / burn-in risk, window brightness restore after leaving screen fill, source switching on real hardware, screen SOS / strobe timing and background / lock-screen visibility, no-flash devices and upgrade from 0.0.3 snapshots remain unverified on device.
+
 ## [0.0.3] - 2026-12-31
 
 ### Added
