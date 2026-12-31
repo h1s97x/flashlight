@@ -6,6 +6,15 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+
+- CI 流水线与覆盖率门禁：`.cnb.yml` 的 `main.pull_request` 新增 `pull-request-check`，PR 创建、重新打开或源分支推送时运行 `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:ktlintCheck`、`:app:koverXmlReportDebug`、`:app:koverVerifyDebug`，不引用密钥、不同步 GitHub；`main.push` 的 `build-and-test` 同步补齐 Kover 报告与门槛校验任务，`sync-to-github` 仍只在 `main.push` 执行。
+- Kover 行覆盖率门槛：`app/build.gradle.kts` 为 debug 变体配置验证规则 `minBound(24)`，行覆盖率不得低于 24%（当前基线 28.76%，1041 / 3620 行），低于门槛时 `koverVerifyDebug` 失败。
+
+### Changed
+
+- README 新增「CI 与覆盖率」章节，同步更新 `docs/ENGINEERING.md` 的 CI 命令、覆盖率门槛、基线数据（12 个测试类 / 113 项单测）与分包覆盖情况，并在 TODO 记录工程化项与 CNB 服务端待验证项；不改变业务功能，不新增运行时依赖。
+
 ## [0.0.5] - 2026-12-31
 
 ### Added
