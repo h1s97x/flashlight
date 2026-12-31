@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.6] - 2027-01-01
+
 ### Added
 
 - CI 流水线与覆盖率门禁：`.cnb.yml` 的 `main.pull_request` 新增 `pull-request-check`，PR 创建、重新打开或源分支推送时运行 `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:ktlintCheck`、`:app:koverXmlReportDebug`、`:app:koverVerifyDebug`，不引用密钥、不同步 GitHub；`main.push` 的 `build-and-test` 同步补齐 Kover 报告与门槛校验任务，`sync-to-github` 仍只在 `main.push` 执行。
@@ -14,6 +16,7 @@ The format is based on Keep a Changelog.
 ### Changed
 
 - README 新增「CI 与覆盖率」章节，同步更新 `docs/ENGINEERING.md` 的 CI 命令、覆盖率门槛、基线数据（12 个测试类 / 113 项单测）与分包覆盖情况，并在 TODO 记录工程化项与 CNB 服务端待验证项；不改变业务功能，不新增运行时依赖。
+- Release version `0.0.6` (`VERSION_NAME=0.0.6`, `VERSION_CODE=6`).
 
 ## [0.0.5] - 2026-12-31
 
